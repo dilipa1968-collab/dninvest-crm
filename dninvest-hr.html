@@ -1087,6 +1087,12 @@ input:focus, select:focus, textarea:focus{
           </table>
         </div>
       </div>
+
+      <div class="admin-only" style="margin-top:22px">
+        <button class="btn btn-sm btn-primary" onclick="scanOrphanRecords(this)">🔍 छूटा हुआ हिसाब ढूँढो</button>
+        <small style="color:var(--text3);margin-left:6px">जिन नामों का हाज़िरी/सैलरी/एडवांस रिकॉर्ड सेव है पर वे एम्प्लॉयी लिस्ट में नहीं हैं</small>
+        <div id="orphan-emp-box" style="margin-top:10px"></div>
+      </div>
     </div>
 
     <!-- REPORTS (admin only) -->
@@ -6895,6 +6901,70 @@ function renderLeftEmployees(){
         ${!isBaseEmployee(name)?`<button class="btn btn-sm" onclick="permanentlyDeleteEmployee('${name}')" style="background:var(--red);color:#fff;border:none" title="Permanently delete — cannot be undone">🗑️ Delete</button>`:''}
       </td>
     </tr>`).join('');
+}
+
+// ─── RECOVERY: छूटा हुआ हिसाब (7-Dec-2026) ─────────────────────────────────
+// Firestore (server) से सीधे पढ़कर वे सारे नाम दिखाता है जिनका रिकॉर्ड सेव है
+// पर जो Active या Left लिस्ट में नहीं हैं (जैसे Permanently delete किया गया
+// एम्प्लॉयी, या दोबारा जोड़ते समय नाम की स्पेलिंग अलग हो गई)। सिर्फ़ पढ़ता है;
+// "वापस जोड़ो" दबाने पर ही उसी नाम से एम्प्लॉयी लिस्ट में जोड़ता है।
+async function scanOrphanRecords(btn){
+  const box=document.getElementById('orphan-emp-box');
+  if(!box) return;
+  const orig=btn?btn.textContent:'';
+  if(btn){ btn.textContent='⏳ ढूँढ रहे हैं…'; btn.disabled=true; }
+  const keys={attendance:'हाज़िरी', salaries:'सैलरी', salary_history:'सैलरी हिस्ट्री', perf_incentive:'परफ़ॉर्मेंस इंसेंटिव', advances:'एडवांस'};
+  const found={};   // name -> [labels]
+  try{
+    for(const key of Object.keys(keys)){
+      let data=null;
+      try{
+        if(typeof fdb!=='undefined'){
+          const doc=await fdb.collection('hr_data').doc(key).get({source:'server'});
+          if(doc.exists && doc.data()) data=doc.data().data;
+        }
+      }catch(e){ console.log('scanOrphan fetch fail',key,e); }
+      if(!data) data=DB.get(key,null);
+      if(!data || Array.isArray(data) || typeof data!=='object') continue;
+      Object.keys(data).forEach(n=>{
+        const v=data[n];
+        let label=keys[key];
+        if(key==='attendance'){ if(!Array.isArray(v)||!v.length) return; label+=' ('+v.length+' दिन)'; }
+        if(key==='advances'){ if(!Array.isArray(v)||!v.length) return; label+=' ('+v.length+')'; }
+        if(key==='salaries' || key==='perf_incentive'){ if(!(Number(v)>0)) return; label+=' ₹'+Number(v).toLocaleString('en-IN'); }
+        (found[n]=found[n]||[]).push(label);
+      });
+    }
+  }finally{
+    if(btn){ btn.textContent=orig; btn.disabled=false; }
+  }
+  const active=EMPLOYEES.map(e=>e.name);
+  const left=getEmployeeChanges().removed||[];
+  const names=Object.keys(found).filter(n=>active.indexOf(n)===-1 && left.indexOf(n)===-1).sort();
+  if(!names.length){
+    box.innerHTML='<div style="color:var(--text2);font-size:13px">कोई छूटा हुआ हिसाब नहीं मिला — हर सेव रिकॉर्ड किसी Active या Left एम्प्लॉयी से जुड़ा है। अगर मनीष का रिकॉर्ड यहाँ भी नहीं है, तो वह "Clear Attendance" या "Delete Advance" से मिटा है।</div>';
+    return;
+  }
+  const esc=n=>n.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+  box.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>सेव किया हुआ नाम</th><th>क्या-क्या रिकॉर्ड है</th><th></th></tr></thead><tbody>'+
+    names.map(n=>`<tr>
+      <td><b>[${n}]</b></td>
+      <td style="font-size:12px">${found[n].join(', ')}</td>
+      <td><button class="btn btn-sm btn-primary" onclick="restoreOrphanEmployee('${esc(n)}')">↩️ वापस जोड़ो</button></td>
+    </tr>`).join('')+
+    '</tbody></table></div><small style="color:var(--text3)">[ ] के अंदर नाम बिल्कुल वैसा है जैसा सेव है (स्पेस समेत)। अगर आपने मनीष को अलग स्पेलिंग से दोबारा जोड़ा था, तो पहले उस नए वाले को 🗑️ Delete करें, फिर यहाँ से "वापस जोड़ो" दबाएँ।</small>';
+}
+
+async function restoreOrphanEmployee(name){
+  if(EMPLOYEES.find(e=>e.name===name)){ alert(name+' पहले से लिस्ट में है।'); return; }
+  const similar=EMPLOYEES.filter(e=>e.name.trim().toLowerCase()===name.trim().toLowerCase()).map(e=>e.name);
+  if(similar.length && !confirm('लिस्ट में मिलते-जुलते नाम से पहले से कोई है: "'+similar.join('", "')+'".\n\nदो कार्ड बन जाएँगे। बेहतर है पहले उस नए वाले को Delete करें।\n\nफिर भी "'+name+'" जोड़ें?')) return;
+  if(!confirm('"'+name+'" को उसी नाम से एम्प्लॉयी लिस्ट में वापस जोड़ें? उनका पुराना सारा हिसाब फिर से दिखने लगेगा।')) return;
+  const sal=salaryOnDate(name, today()) || 25000;
+  await persistAddEmployee({name, role:'RM', joined:today(), salary:sal});
+  renderEmployees();
+  alert(name+' वापस जुड़ गए। हाज़िरी, सैलरी और एडवांस देख लीजिए। जॉइनिंग डेट Employees टेबल में ठीक कर लें।');
+  scanOrphanRecords();
 }
 
 // ─── ACCESS CONTROL UI ──────────────────────────────────────────────────────
