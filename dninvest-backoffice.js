@@ -331,11 +331,15 @@ window.BO = (function(){
       }
       return true;
     }).sort((a,b)=>{
-      // open pehle (sabse purani pehle), phir closed (latest pehle)
+      // 08-Dec-2026: open pehle, phir closed — dono me LATEST DATE SABSE UPAR.
+      // Same date ho to jo entry baad me daali gayi (created_at) wo upar.
       const ao=isOpen(a), bo=isOpen(b);
       if(ao!==bo) return ao?-1:1;
-      if(ao) return String(a.date||'').localeCompare(String(b.date||''));
-      return String(b.completed_date||b.date||'').localeCompare(String(a.completed_date||a.date||''));
+      const da = ao ? (a.date||'') : (a.completed_date||a.date||'');
+      const db = bo ? (b.date||'') : (b.completed_date||b.date||'');
+      const c = String(db).localeCompare(String(da));
+      if(c) return c;
+      return String(b.created_at||'').localeCompare(String(a.created_at||''));
     });
   }
 
