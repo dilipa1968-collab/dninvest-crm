@@ -538,17 +538,18 @@ window.PBX = (function(){
   const loading = {};
 
   function buildIdx(entries){
-    const byKey={}, byMob={}, byCode={}, cov={};
+    const byKey={}, byMob={}, byCode={}, cov={}, byCall={};
     const push=(map,k,e)=>{ (map[k]=map[k]||[]).push(e); };
     (entries||[]).forEach(e=>{
       if(!e || !e.date) return;
       (e.client_keys||[]).forEach(k=>push(byKey,k+'|'+e.date,e));
       if(e.mobile) push(byMob,e.mobile+'|'+e.date,e);
       if(e.pbx_code) push(byCode,normCode(e.pbx_code)+'|'+e.date,e);
+      if(e.call_id) byCall[String(e.call_id)]=e;
       const t=e.time||'';
       if(t){ const c=cov[e.date]=cov[e.date]||{from:t,to:t,calls:0}; if(t<c.from)c.from=t; if(t>c.to)c.to=t; c.calls++; }
     });
-    return {byKey,byMob,byCode,cov,entries:entries||[]};
+    return {byKey,byMob,byCode,cov,byCall,entries:entries||[]};
   }
   async function getMonth(m, force){
     const c=monthCache[m];
@@ -600,10 +601,10 @@ window.PBX = (function(){
     return {k:'bad',calls,cov};
   }
   const VI = {
-    ok:  {ic:'✅', col:'#0f7a45', bg:'#ecfdf5', lbl:'Verified — call found',  xl:{bg:'FFC6EFCE',font:'FF006100'}},
-    try: {ic:'🟠', col:'#b45309', bg:'#fffbeb', lbl:'Only a missed / failed attempt', xl:{bg:'FFFFEB9C',font:'FF9C6500'}},
-    bad: {ic:'❌', col:'#b91c1c', bg:'#fef2f2', lbl:'No call in PBX',          xl:{bg:'FFFFC7CE',font:'FF9C0006'}},
-    late:{ic:'❔', col:'#64748b', bg:'#f8fafc', lbl:'Cannot verify yet',       xl:null},
+    ok:  {ic:'✅', col:'#0f7a45', bg:'#ecfdf5', chip:'#d1fae5', lbl:'Verified — call found',  xl:{bg:'FFC6EFCE',font:'FF006100'}},
+    try: {ic:'🟠', col:'#b45309', bg:'#fffbeb', chip:'#fef3c7', lbl:'Only a missed / failed attempt', xl:{bg:'FFFFEB9C',font:'FF9C6500'}},
+    bad: {ic:'❌', col:'#b91c1c', bg:'#fef2f2', chip:'#fee2e2', lbl:'No call in PBX',          xl:{bg:'FFFFC7CE',font:'FF9C0006'}},
+    late:{ic:'❔', col:'#64748b', bg:'#f8fafc', chip:'#f1f5f9', lbl:'Cannot verify yet',       xl:null},
     none:{ic:'',   col:'#94a3b8', bg:'#ffffff', lbl:'No PBX file for this day', xl:null}
   };
   function verTip(v){
@@ -681,28 +682,48 @@ window.PBX = (function(){
     d.onclick=e=>{ if(e.target===d) closeModal('pbxVerModal'); };
     d.innerHTML=`
     <div class="modal wide" style="width:min(1250px,97vw);max-width:97vw">
-      <div class="modal-hdr"><h3>🔍 Call Verification — RM call log vs PBX</h3><button class="modal-close" onclick="closeModal('pbxVerModal')">×</button></div>
+      <div class="modal-hdr"><h3>🔍 Call Verification</h3><button class="modal-close" onclick="closeModal('pbxVerModal')">×</button></div>
       <div class="modal-body">
+        <div class="pbx-tabs" style="margin-top:0">
+          <button class="pbx-tab on" id="pbxv-t-logs" onclick="PBX.setTab('logs')">📞 Call logs vs PBX</button>
+          <button class="pbx-tab" id="pbxv-t-orders" onclick="PBX.setTab('orders')">📑 Orders vs PBX calls</button>
+        </div>
         <div class="pbx-toolbar">
           <label>📅 Date <input type="date" id="pbxv-date" onchange="PBX.runVerify()"></label>
           <select id="pbxv-rm" onchange="PBX.renderVerify()"><option value="">All RMs</option></select>
-          <select id="pbxv-k" onchange="PBX.renderVerify()">
-            <option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option></select>
+          <select id="pbxv-k" onchange="PBX.renderVerify()"></select>
+          <label id="pbxv-exec-w" style="display:none;font-weight:600"><input type="checkbox" id="pbxv-exec" onchange="PBX.renderVerify()"> Executed orders only</label>
           <button class="btn btn-outline" style="padding:6px 14px" onclick="PBX.exportVerify()">⬇️ Excel</button>
+          <button class="btn btn-teal" id="pbxv-up" style="display:none;padding:6px 14px" onclick="document.getElementById('pbxv-ofile').click()">⬆️ Upload order-call file</button>
+          <input type="file" id="pbxv-ofile" accept=".csv,.xlsx,.xls" style="display:none" onchange="PBX.handleOrderFile(this)">
         </div>
         <div id="pbxv-cov"></div>
-        <div class="pbx-sub" style="margin-bottom:10px">Every <b>Equity</b> client called on this day (call log, or Last Call Date changed in the form) is checked against the PBX — by Client Code or mobile number. Each client is counted under <b>their own RM</b>.</div>
-        <div class="pbx-legend">
-          <span style="background:${VI.ok.bg};color:${VI.ok.col}">✅ Verified</span>
-          <span style="background:#fef3c7;color:${VI.try.col}">🟠 Only a missed / failed attempt</span>
-          <span style="background:#fee2e2;color:${VI.bad.col}">❌ No call in PBX</span>
-          <span style="background:#f1f5f9;color:${VI.late.col}">❔ PBX file does not cover that time</span>
-        </div>
+        <div class="pbx-sub" id="pbxv-info" style="margin-bottom:10px"></div>
+        <div class="pbx-legend" id="pbxv-legend"></div>
         <div id="pbxv-body"></div>
       </div>
     </div>`;
     document.body.appendChild(d);
+    applyTab();
   }
+  // ── Tabs: 'logs' = RM call log vs PBX, 'orders' = broker order file vs PBX ──
+  let vTab='logs';
+  const LOG_INFO = 'Every <b>Equity</b> client called on this day (call log, or Last Call Date changed in the form) is checked against the PBX — by Client Code or mobile number. Each client is counted under <b>their own RM</b>.';
+  const ORD_INFO = 'Every order in the broker’s order-call file is checked against the PBX: was there a call with the client <b>before the order was placed</b>? Matched by Client Code, mobile number, and the call IDs the broker gives. Each order is counted under the <b>client’s own RM</b>.';
+  const legendHtml = (map,keys) => keys.map(k=>`<span style="background:${map[k].chip||map[k].bg};color:${map[k].col}">${map[k].ic} ${map[k].lbl}</span>`).join('');
+  function applyTab(){
+    const o = vTab==='orders';
+    $('pbxv-t-logs').classList.toggle('on',!o); $('pbxv-t-orders').classList.toggle('on',o);
+    const k=$('pbxv-k');
+    k.innerHTML = o
+      ? '<option value="">All results</option><option value="bad">❌ No call with client</option><option value="after">⏱️ Call only after order</option><option value="try">🟠 Only missed call before order</option><option value="ok">✅ Call before order</option><option value="late">❔ Cannot verify yet</option><option value="nonreco">⚠️ Broker: Non Reconciled</option>'
+      : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
+    $('pbxv-exec-w').style.display = o ? '' : 'none';
+    $('pbxv-up').style.display = (o && canUse()) ? '' : 'none';
+    $('pbxv-info').innerHTML = o ? ORD_INFO : LOG_INFO;
+    $('pbxv-legend').innerHTML = o ? legendHtml(OI,['ok','try','after','bad','late']) : legendHtml(VI,['ok','try','bad','late']);
+  }
+  function setTab(t){ vTab=t; applyTab(); runVerify(); }
   async function openVerify(date){
     if(!canSee()){ toast('This report is not available for your login','error'); return; }
     ensureVerifyModal();
@@ -710,7 +731,7 @@ window.PBX = (function(){
     // RM: sirf apna — RM dropdown chhupa do, heading me naam
     const me=myRm();
     $('pbxv-rm').style.display = me ? 'none' : '';
-    $('pbxVerModal').querySelector('.modal-hdr h3').textContent = me ? `🔍 My Call Verification — ${me}` : '🔍 Call Verification — RM call log vs PBX';
+    $('pbxVerModal').querySelector('.modal-hdr h3').textContent = me ? `🔍 My Call Verification — ${me}` : '🔍 Call Verification';
     const inp=$('pbxv-date');
     if(date) inp.value=date;
     if(!inp.value){
@@ -724,6 +745,7 @@ window.PBX = (function(){
     runVerify();
   }
   async function runVerify(){
+    if(vTab==='orders') return runOrders();
     const date=$('pbxv-date').value; if(!date) return;
     const body=$('pbxv-body');
     body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading PBX calls and RM call logs…</div>';
@@ -774,6 +796,7 @@ window.PBX = (function(){
     }catch(e){ body.innerHTML='<div class="pbx-err">Could not load: '+esc(e.message||e)+'</div>'; }
   }
   function renderVerify(){
+    if(vTab==='orders') return renderOrders();
     const body=$('pbxv-body'); if(!body) return;
     const date=$('pbxv-date').value;
     const fr=myRm() || $('pbxv-rm').value, fk=$('pbxv-k').value;
@@ -815,6 +838,7 @@ window.PBX = (function(){
     body.innerHTML=h;
   }
   function exportVerify(){
+    if(vTab==='orders') return exportOrders();
     const date=$('pbxv-date').value;
     const fr=myRm() || $('pbxv-rm').value, fk=$('pbxv-k').value;
     const list=vRows.filter(r=>(!fr||r.rm===fr)&&(!fk||r.v.k===fk));
@@ -823,6 +847,205 @@ window.PBX = (function(){
     dnXlsx('Call_Verification_'+date+'.xlsx','Call Verification — RM call log vs PBX — '+fmtDate(date),
       [{header:'Result',width:28,color:col},{header:'Client',width:28},{header:'Segment',width:8},{header:'Code',width:11},{header:'Mobile',width:13},{header:'RM',width:12},{header:'Logged By',width:12},{header:'Log Time',width:9},{header:'Call Status',width:12},{header:'RM Note',width:40},{header:'PBX Calls',width:50}],
       list.map(r=>[VI[r.v.k].lbl, r.name, r.seg==='equity'?'EQ':r.seg==='mf'?'MF':'Lead', r.code, r.mobile, r.rm, r.by, r.formOnly?'form edit':(r.logT||'').slice(0,5), r.status, r.note,
+        (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${agentName(e)} ${e.dur||''} ${e.status}`).join(' | ')]));
+  }
+
+  /* ═════════════════════════════════════════════════════════════════════════
+     📑 ORDERS vs PBX CALLS (16-Dec-2026)
+     Broker ki "order-call reconciliation" file (CSV/Excel — Order Id, S2K Id,
+     Order Time, Script, Qty, Rate, Status, Matching CallIds ...) upload karo.
+     Har order ke liye dekho: order lagne se PEHLE us client se PBX call hui?
+       ✅ connected call order se pehle (ya 1 min ke andar)
+       🟠 sirf missed / failed call pehle
+       ⏱️ call hui par order ke BAAD
+       ❌ us din client se koi call nahi
+       ❔ PBX file order ke time tak ki nahi
+     Client match: S2K Id = Equity Client Code → client ka RM. Broker ki
+     Matching CallIds bhi PBX archive me dhoondhi jaati hain (★).
+     Storage: crm_data/logarch_trade_reco_<YYYY-MM>_pN (order id se dedupe).
+     ═════════════════════════════════════════════════════════════════════════ */
+  const OKEY='trade_reco';
+  let oRows=[];
+  const OI = {
+    ok:   {ic:'✅', col:'#0f7a45', bg:'#ecfdf5', chip:'#d1fae5', lbl:'Call before order',            xl:{bg:'FFC6EFCE',font:'FF006100'}},
+    try:  {ic:'🟠', col:'#b45309', bg:'#fffbeb', chip:'#fef3c7', lbl:'Only missed call before order', xl:{bg:'FFFFEB9C',font:'FF9C6500'}},
+    after:{ic:'⏱️', col:'#6d28d9', bg:'#f5f3ff', chip:'#ede9fe', lbl:'Call only after order',        xl:{bg:'FFE4DFEC',font:'FF5B21B6'}},
+    bad:  {ic:'❌', col:'#b91c1c', bg:'#fef2f2', chip:'#fee2e2', lbl:'No call with client',          xl:{bg:'FFFFC7CE',font:'FF9C0006'}},
+    late: {ic:'❔', col:'#64748b', bg:'#f8fafc', chip:'#f1f5f9', lbl:'Cannot verify yet',            xl:null},
+    none: {ic:'',   col:'#94a3b8', bg:'#ffffff', chip:'#f8fafc', lbl:'No PBX file for this day',     xl:null}
+  };
+  const toSec = t => { const m=String(t||'').match(/(\d+):(\d+)(?::(\d+))?/); return m ? (+m[1])*3600+(+m[2])*60+(+(m[3]||0)) : null; };
+  const gapTxt = s => { s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600), m=Math.floor((s%3600)/60); return h?`${h}h ${m}m`:m?`${m} min`:`${s}s`; };
+  const isCon = e => /connected/i.test(e.status) && !/not connected/i.test(e.status);
+  const isExec = o => /execut/i.test(o.status||'');
+  const isNonReco = o => /non\s*reconcil/i.test(o.reco||'');
+
+  function orderVerdict(o, client, idx){
+    const cov = idx && idx.cov[o.date];
+    const out = {k:'none', calls:[], cov};
+    if(!idx || !cov) return out;
+    const map={};
+    if(client) lookupCalls(idx,'equity',client,o.date).forEach(e=>map[e.id]=e);
+    else (idx.byCode[normCode(o.code)+'|'+o.date]||[]).forEach(e=>map[e.id]=e);
+    (o.call_ids||[]).forEach(id=>{ const e=idx.byCall[id]; if(e && e.date===o.date) map[e.id]=e; });
+    const calls=Object.values(map).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
+    out.calls=calls;
+    const ot=toSec(o.time);
+    const before=calls.filter(e=>toSec(e.time)<=ot+60);
+    const conB=before.filter(isCon);
+    if(conB.length){ out.k='ok'; out.gap=ot-toSec(conB[conB.length-1].time); return out; }
+    if(before.length){ out.k='try'; return out; }
+    if(toSec(cov.from)>ot){ out.k='late'; return out; }        // PBX file order ke baad se shuru
+    if(calls.length){ out.k='after'; out.gap=toSec(calls[0].time)-ot; return out; }
+    out.k = toSec(cov.to)>=ot ? 'bad' : 'late';
+    return out;
+  }
+
+  function parseOrderFile(wb){
+    const out=[];
+    wb.SheetNames.forEach(sn=>{
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:true});
+      let hi=-1; const col={};
+      for(let i=0;i<Math.min(rows.length,40);i++){
+        const h=rows[i].map(x=>clean(x).toLowerCase());
+        if(h.includes('order id') && h.some(x=>/s2k/.test(x))){ hi=i; h.forEach((x,j)=>{ if(x && col[x]==null) col[x]=j; }); break; }
+      }
+      if(hi<0) return;
+      const g=(r,n)=>{ if(col[n]!=null) return r[col[n]]; for(const k in col) if(k.startsWith(n)) return r[col[k]]; return ''; };
+      for(let i=hi+1;i<rows.length;i++){
+        const r=rows[i]; const oid=clean(g(r,'order id')); if(!oid || !/\d/.test(oid)) continue;
+        const raw=g(r,'order time'); let date='', time='';
+        if(raw instanceof Date && !isNaN(raw)){ const f=fromDateObj(raw); date=f.date; time=f.time; }
+        else { const m=clean(raw).match(RX_DT); if(m){ date=`${m[3]}-${pad(m[2])}-${pad(m[1])}`; time=`${pad(m[4])}:${m[5]}:${m[6]||'00'}`; } }
+        if(!date) continue;
+        const ex=clean(g(r,'trade system'));
+        out.push({id:'ord_'+ex+'_'+oid, order_id:oid, exch:ex, date, time, ts:`${date}T${time}+05:30`,
+          status:clean(g(r,'order status')), terminal:clean(g(r,'terminal')), code:clean(g(r,'s2k id')),
+          script:clean(g(r,'script name')), qty:+clean(g(r,'quantity'))||0, rate:+clean(g(r,'rate'))||0,
+          side:clean(g(r,'order type')).toUpperCase(), seg:clean(g(r,'segment')),
+          reg_mob:clean(g(r,'reco with registered mobile')), reco:clean(g(r,'status')),
+          call_ids:clean(g(r,'matching callids')).split(/[^\d]+/).filter(Boolean),
+          location:clean(g(r,'location'))});
+      }
+    });
+    return out;
+  }
+
+  function handleOrderFile(input){
+    const f=input.files[0]; if(!f) return; input.value='';
+    if(!canUse()){ toast('Only Admin / Back Office can upload this file','error'); return; }
+    if(typeof XLSX==='undefined'){ toast('Excel reader is still loading — please try again in 2 seconds','error'); return; }
+    const body=$('pbxv-body');
+    body.innerHTML=`<div class="pbx-load"><div class="pbx-spin"></div> Reading <b>${esc(f.name)}</b>…</div>`;
+    const reader=new FileReader();
+    reader.onload=async e=>{
+      await sleep(20);
+      try{
+        const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',raw:true,cellDates:true});
+        const list=parseOrderFile(wb);
+        if(!list.length){ body.innerHTML='<div class="pbx-err">❌ No orders found in this file. Please upload the broker’s order-call reconciliation file (it must have <b>Order Id</b>, <b>S2K Id</b> and <b>Order Time</b> columns).</div>'; return; }
+        body.innerHTML=`<div class="pbx-load"><div class="pbx-spin"></div> Saving ${nf(list.length)} orders…</div>`;
+        await window.waitForFdb(8000);
+        if(!window.fdb) throw new Error('Could not connect to the server — please check the internet');
+        const u=cur(), now=new Date().toISOString();
+        list.forEach(o=>{ o.uploaded_by=u?u.name:''; o.uploaded_at=now; });
+        await DB.archiveLogs(OKEY, list);
+        const dates=[...new Set(list.map(o=>o.date))].sort();
+        $('pbxv-date').value=dates[dates.length-1];
+        toast(`✅ ${nf(list.length)} orders saved (${dates.map(d=>fmtDate(d)).join(', ')}). Orders already saved earlier are kept as they were.`,'success');
+        runOrders();
+      }catch(err){ console.log(err); body.innerHTML='<div class="pbx-err">❌ Could not save the file: '+esc(err.message||err)+'</div>'; }
+    };
+    reader.onerror=()=>{ body.innerHTML='<div class="pbx-err">❌ Could not open this file.</div>'; };
+    reader.readAsArrayBuffer(f);
+  }
+
+  async function runOrders(){
+    const date=$('pbxv-date').value; if(!date) return;
+    const body=$('pbxv-body');
+    body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading orders and PBX calls…</div>';
+    try{
+      const m=date.slice(0,7);
+      await window.waitForFdb(8000);
+      const [idx, list] = await Promise.all([getMonth(m,true), DB.fetchLogMonth(OKEY,m)]);
+      if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
+      const byCode={}; (DB.get('eq_clients')||[]).forEach(c=>{ if(c.code) byCode[normCode(c.code)]=c; });
+      const dayList=(list||[]).filter(o=>o.date===date);
+      oRows=dayList.map(o=>{
+        const c=byCode[normCode(o.code)]||null;
+        return {...o, cid:c?c.id:'', name:c?(c.name||'—'):'', mobile:c?(c.mobile||''):'', rm:c?(c.rm||'—'):'—', v:orderVerdict(o,c,idx)};
+      }).filter(r=>!isExcl(r.rm) && (!myRm() || sameRm(r.rm,myRm())));
+      const cov=idx.cov[date];
+      $('pbxv-cov').innerHTML =
+        (dayList.length ? '' : `<div class="pbx-cov warn">⚠️ No order-call file has been uploaded for this day.${canUse()?' Use <b>⬆️ Upload order-call file</b>.':''}</div>`) +
+        (cov ? `<div class="pbx-cov">📞 PBX file for this day covers <b>${cov.from.slice(0,5)} – ${cov.to.slice(0,5)}</b> · ${nf(cov.calls)} calls${cov.to<FULL_DAY_AFTER?' <span style="color:#b45309;font-weight:700">· Not the full day — later orders show ❔</span>':''}</div>`
+             : '<div class="pbx-cov warn">⚠️ No PBX call file has been uploaded for this day. Please use <b>📞 PBX Import</b> first.</div>');
+      const sel=$('pbxv-rm'), keep=sel.value;
+      const rms=[...new Set(oRows.map(r=>r.rm).filter(Boolean))].sort();
+      sel.innerHTML='<option value="">All RMs</option>'+rms.map(r=>`<option ${r===keep?'selected':''}>${esc(r)}</option>`).join('');
+      renderOrders();
+    }catch(e){ body.innerHTML='<div class="pbx-err">Could not load: '+esc(e.message||e)+'</div>'; }
+  }
+
+  function orderFilter(){
+    const fr=myRm() || $('pbxv-rm').value, fk=$('pbxv-k').value, ex=$('pbxv-exec').checked;
+    return oRows.filter(r=>(!fr||r.rm===fr) && (!ex||isExec(r)) && (!fk || (fk==='nonreco'?isNonReco(r):r.v.k===fk)));
+  }
+  const ordTxt = r => `${r.side==='B'?'Buy':r.side==='S'?'Sell':esc(r.side)} ${esc(r.script)} · ${nf(r.qty)} @ ${r.rate}`;
+  function callsHtml(r){
+    if(!r.v.calls||!r.v.calls.length) return '—';
+    const ids=new Set(r.call_ids||[]); const ot=toSec(r.time);
+    return r.v.calls.map(e=>{ const t=toSec(e.time); const when=t<=ot+60?'before':'after';
+      return `<span style="${when==='after'?'color:#6d28d9':''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · ${esc(e.status)}${ids.has(String(e.call_id))?' <b title="Broker matched this call to the order">★</b>':''}</span>`; }).join('<br>');
+  }
+  function renderOrders(){
+    const body=$('pbxv-body'); if(!body) return;
+    const date=$('pbxv-date').value, me=myRm(), fr=me||$('pbxv-rm').value;
+    const ex=$('pbxv-exec').checked;
+    const base=oRows.filter(r=>!ex||isExec(r));
+    const sum={};
+    base.forEach(r=>{ const s=sum[r.rm]=sum[r.rm]||{n:0,ok:0,try:0,after:0,bad:0,late:0,none:0,nr:0,cl:new Set()}; s.n++; s[r.v.k]++; if(isNonReco(r)) s.nr++; s.cl.add(r.code); });
+    const names=Object.keys(sum).sort();
+    const tot=base.length, okN=base.filter(r=>r.v.k==='ok').length, badN=base.filter(r=>r.v.k==='bad').length, aftN=base.filter(r=>r.v.k==='after').length, nrN=base.filter(isNonReco).length;
+    let h=`<div class="pbx-stats" style="margin-top:4px">
+        ${stat(tot,'Orders','#0f1f3d')}${stat(okN,'✅ Call before order','#0f7a45')}${stat(aftN,'⏱️ Call only after','#6d28d9')}${stat(badN,'❌ No call with client','#b91c1c')}${stat(nrN,'⚠️ Broker: Non Reconciled','#c2600a')}
+      </div>
+      <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your clients’ orders only':'Grouped by the client’s RM · Click a row to see only that RM'}</small></div>
+      <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
+      <th>RM</th><th class="num">Orders</th><th class="num">Clients</th><th class="num">✅ Call before</th><th class="num">🟠 Missed only</th><th class="num">⏱️ Call after</th><th class="num">❌ No call</th><th class="num">❔ Cannot verify</th><th class="num">⚠️ Broker non-reco</th></tr></thead><tbody>`+
+      (names.length ? names.map(n=>{ const s=sum[n]; const pct=s.n?Math.round(100*s.bad/s.n):0;
+        const trOpen = me ? '<tr>' : `<tr style="cursor:pointer;${fr===n?'background:#eef6ff':''}" onclick="document.getElementById('pbxv-rm').value='${esc(n).replace(/'/g,"\\'")}';PBX.renderVerify()">`;
+        return `${trOpen}<td><b>${esc(n)}</b></td><td class="num">${s.n}</td><td class="num">${s.cl.size}</td><td class="num" style="color:#0f7a45;font-weight:700">${s.ok}</td><td class="num" style="color:#b45309">${s.try}</td>
+          <td class="num" style="color:#6d28d9">${s.after}</td><td class="num" style="${s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':''}">${s.bad}${s.bad?` <small>(${pct}%)</small>`:''}</td>
+          <td class="num" style="color:#64748b">${s.late+s.none}</td><td class="num" style="${s.nr?'color:#c2600a;font-weight:700':''}">${s.nr}</td></tr>`; }).join('')
+      : '<tr><td colspan="9" class="pbx-empty">No orders for this day</td></tr>')+`</tbody></table></div>`;
+    const ord={bad:0,after:1,try:2,late:3,none:4,ok:5};
+    const list=orderFilter().sort((a,b)=>(ord[a.v.k]-ord[b.v.k]) || String(a.time).localeCompare(String(b.time)));
+    h+=`<div class="pbx-h">📋 Orders (${list.length})${(fr&&!me)?` <small>RM: <b>${esc(fr)}</b> · <a href="#" style="color:var(--teal)" onclick="event.preventDefault();document.getElementById('pbxv-rm').value='';PBX.renderVerify()">show all</a></small>`:''} <small>★ = call the broker matched to this order</small></div>
+      <div class="pbx-box" style="max-height:52vh"><table class="pbx-tbl"><thead><tr>
+      <th>Result</th><th>Order time</th><th>Client</th><th>RM</th><th>Order</th><th>Order status</th><th>Broker check</th><th>PBX calls that day</th></tr></thead><tbody>`+
+      (list.length ? list.map(r=>{ const vi=OI[r.v.k];
+        const gap = r.v.k==='ok' ? (r.v.gap>0?`${gapTxt(r.v.gap)} before`:'at order time') : r.v.k==='after' ? `${gapTxt(r.v.gap)} after` : '';
+        const nr=isNonReco(r), mobNo=/^no$/i.test(r.reg_mob);
+        return `<tr style="background:${vi.bg}">
+          <td style="white-space:nowrap;color:${vi.col};font-weight:700">${vi.ic||'—'} ${vi.lbl}${gap?`<br><small style="font-weight:600;color:#64748b">${gap}</small>`:''}</td>
+          <td style="white-space:nowrap">${esc((r.time||'').slice(0,5))}</td>
+          <td>${r.cid?`<a href="#" onclick="event.preventDefault();viewClient('${r.cid}','equity')" style="color:var(--navy);font-weight:700">${esc(r.name)}</a>`:'<i style="color:#64748b">Not in CRM</i>'}<br><small style="color:#64748b">${esc(r.code)}${r.mobile?' · '+esc(r.mobile):''}</small></td>
+          <td><b>${esc(r.rm)}</b></td>
+          <td>${ordTxt(r)}<br><small style="color:#64748b">${esc(r.exch)} · ${esc(r.terminal)}</small></td>
+          <td>${esc(r.status)}</td>
+          <td style="white-space:nowrap"><span class="pbx-pill ${nr?'pbx-no':'pbx-ok'}">${esc(r.reco||'—')}</span>${mobNo?'<br><small style="color:#c2600a;font-weight:700">Call not from registered mobile</small>':''}</td>
+          <td>${callsHtml(r)}</td></tr>`; }).join('')
+      : '<tr><td colspan="8" class="pbx-empty">No orders</td></tr>')+`</tbody></table></div>`;
+    body.innerHTML=h;
+  }
+  function exportOrders(){
+    const date=$('pbxv-date').value; const list=orderFilter();
+    const byLbl={}; Object.values(OI).forEach(v=>{ byLbl[v.lbl]=v.xl; });
+    dnXlsx('Orders_vs_Calls_'+date+'.xlsx','Orders vs PBX Calls — '+fmtDate(date),
+      [{header:'Result',width:28,color:v=>byLbl[v]||null},{header:'Gap',width:12},{header:'Order Time',width:10},{header:'Client',width:26},{header:'Code',width:11},{header:'RM',width:12},{header:'Buy/Sell',width:8},{header:'Script',width:22},{header:'Qty',width:8},{header:'Rate',width:10},{header:'Order Status',width:14},{header:'Exchange',width:11},{header:'Terminal',width:12},{header:'Broker Reco',width:16},{header:'Registered Mobile',width:10},{header:'Broker Call IDs',width:22},{header:'PBX Calls',width:55}],
+      list.map(r=>[OI[r.v.k].lbl, r.v.k==='ok'?(r.v.gap>0?gapTxt(r.v.gap)+' before':'at order time'):r.v.k==='after'?gapTxt(r.v.gap)+' after':'',
+        (r.time||'').slice(0,5), r.name||'Not in CRM', r.code, r.rm, r.side==='B'?'Buy':r.side==='S'?'Sell':r.side, r.script, r.qty, r.rate, r.status, r.exch, r.terminal, r.reco, r.reg_mob, (r.call_ids||[]).join(', '),
         (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${agentName(e)} ${e.dur||''} ${e.status}`).join(' | ')]));
   }
 
@@ -851,7 +1074,7 @@ window.PBX = (function(){
   if(!hookViewClient()){ const t=setInterval(()=>{ if(hookViewClient()) clearInterval(t); },500); setTimeout(()=>clearInterval(t),20000); }
 
   return {open,handleFile,doImport,setAgent,exportUnmatched,loadHistory,
-          openVerify,runVerify,renderVerify,exportVerify,
+          openVerify,runVerify,renderVerify,exportVerify,setTab,handleOrderFile,
           _pick:()=>$('pbx-file').click(),
           _tab:t=>{ pvTab=t; pvAll=false; renderList(); },
           _all:()=>{ pvAll=true; renderList(); },
