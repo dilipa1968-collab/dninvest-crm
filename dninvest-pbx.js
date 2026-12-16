@@ -36,6 +36,12 @@
 window.PBX = (function(){
   const KEY = 'pbx_calls';
   const PREVIEW_ROWS = 150;
+  // 16-Dec-2026 (Dilip): Megha + Anjali back office hain, unki calls mobile se
+  // hoti hain — Call Verification me inhe bilkul nahi ginna.
+  const VERIFY_EXCLUDE = ['MEGHA','ANJALI'];
+  const isExcl = n => VERIFY_EXCLUDE.includes(String(n||'').trim().toUpperCase());
+  // PBX agent ka naam alag, CRM me RM alag — same insaan (YOGENDRA = Raju)
+  const DEFAULT_ALIAS = {YOGENDRA:'Raju'};
   let parsed = null;      // {calls:[...], dupes:n, bad:n, file:''}
   let rmMap = {};         // AGENT → CRM user name ('' = as-is)
   let rmMapLoaded = false, rmMapPromise = null;
@@ -331,6 +337,7 @@ window.PBX = (function(){
   function autoUser(agent){
     if(!agent) return '';
     if(rmMap[agent]) return rmMap[agent];          // pehle se chuna hua naam
+    if(DEFAULT_ALIAS[agent.toUpperCase().trim()]) return DEFAULT_ALIAS[agent.toUpperCase().trim()];
     const users=(DB.get('users')||[]).filter(u=>u.active!==false && u.role!=='admin');
     const A=agent.toUpperCase().trim();
     const loose=s=>String(s||'').toUpperCase().replace(/[^A-Z]/g,'').replace(/OO/g,'U').replace(/EE/g,'I').replace(/(.)\1+/g,'$1');
@@ -494,7 +501,7 @@ window.PBX = (function(){
       let h=`<div class="form-section">📞 PBX Calls (${mine.length})${mine.length?` <span style="font-weight:600;color:var(--gray);text-transform:none;letter-spacing:0">· ${con.length} connected · talk time ${fmtDur(con.reduce((s,e)=>s+(e.dur_sec||0),0))}${allMonths?'':' · last 3 months'}</span>`:''}</div>`;
       if(!mine.length) h+=`<p style="color:var(--gray);font-size:.82rem">No PBX calls found for this client${allMonths?'':' in the last 3 months'}.</p>`;
       else h+=mine.slice(0,100).map(e=>`<div class="pbx-hist">
-          <div class="top">${fmtDate(e.date)} · ${esc((e.time||'').slice(0,5))} — ${e.dir==='Incoming'?'⬇️ Incoming':'⬆️ Outgoing'} · ${esc(e.by||e.agent||'—')}</div>
+          <div class="top">${fmtDate(e.date)} · ${esc((e.time||'').slice(0,5))} — ${e.dir==='Incoming'?'⬇️ Incoming':'⬆️ Outgoing'} · ${esc(agentName(e))}</div>
           <div class="bot">${statusBadge(e.status)} <span>⏱ ${esc(e.dur||'—')}</span>${e.number?`<span>📱 ${esc(e.number)}</span>`:''}</div></div>`).join('')
         + (mine.length>100?`<p style="font-size:.75rem;color:var(--gray)">Showing the latest 100 calls only.</p>`:'');
       if(more) h+=`<button class="btn btn-outline" style="padding:5px 14px;margin-top:6px" onclick="PBX.loadHistory('${id}','${seg}',true)">📂 Show all months</button>`;
@@ -568,6 +575,8 @@ window.PBX = (function(){
     if(seg==='equity' && c.code) add(idx.byCode[normCode(c.code)+'|'+date]);
     return Object.values(out).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   }
+  // PBX call kis RM ki — abhi ki mapping se (purani upload me 'by' agent naam hi ho sakta hai)
+  const agentName = e => { const a=String(e.agent||'').toUpperCase().trim(); return (a && (rmMap[a]||DEFAULT_ALIAS[a])) || e.by || e.agent || '—'; };
   const istTime = ts => { try{ const d=new Date(ts); if(isNaN(d)) return ''; return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }catch(e){ return ''; } };
   const istDate = ts => { try{ const d=new Date(ts); if(isNaN(d)) return ''; return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }catch(e){ return ''; } };
 
@@ -594,7 +603,7 @@ window.PBX = (function(){
   };
   function verTip(v){
     const cv=v.cov?` (PBX file covers ${v.cov.from.slice(0,5)}–${v.cov.to.slice(0,5)})`:'';
-    if(v.k==='ok'||v.k==='try') return `${VI[v.k].lbl}${cv}\n`+v.calls.map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${e.by||e.agent||'—'} · ${e.dur||'—'} · ${e.status}`).join('\n');
+    if(v.k==='ok'||v.k==='try') return `${VI[v.k].lbl}${cv}\n`+v.calls.map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)} · ${e.dur||'—'} · ${e.status}`).join('\n');
     if(v.k==='bad') return `No PBX call with this client on this day${cv}${v.logT?`\nRM logged the call at ${v.logT.slice(0,5)}`:''}\nThe RM may have updated it by mistake (or called from a personal mobile).`;
     if(v.k==='late') return `Cannot verify yet${cv}${v.logT?`\nRM logged at ${v.logT.slice(0,5)} — the PBX file does not cover that time.`:'\nThe PBX file does not cover the full day.'}\nUpload the full-day file to check.`;
     return 'No PBX file uploaded for this day';
@@ -644,17 +653,17 @@ window.PBX = (function(){
   }
   function startObservers(){
     if(obsStarted) return; obsStarted=true;
-    [['eq-table','equity'],['mf-table','mf']].forEach(([id,seg])=>{
+    [['eq-table','equity']].forEach(([id,seg])=>{   // verification sirf Equity clients ki
       const el=$(id); if(!el) return;
       new MutationObserver(()=>decorateSoon(id,seg)).observe(el,{childList:true});
       decorateSoon(id,seg);
     });
     const t=today(); const prev=(()=>{ const d=new Date(t+'T00:00:00'); d.setDate(0); return d.getFullYear()+'-'+pad(d.getMonth()+1); })();
-    Promise.all([getMonth(t.slice(0,7)),getMonth(prev)]).then(()=>{ decorateSoon('eq-table','equity'); decorateSoon('mf-table','mf'); });
+    Promise.all([getMonth(t.slice(0,7)),getMonth(prev)]).then(()=>{ decorateSoon('eq-table','equity'); });
   }
   function refreshAfterImport(){
     Object.keys(monthCache).forEach(k=>delete monthCache[k]);
-    if(obsStarted) getMonth(today().slice(0,7),true).then(()=>{ decorateSoon('eq-table','equity'); decorateSoon('mf-table','mf'); });
+    if(obsStarted) getMonth(today().slice(0,7),true).then(()=>{ decorateSoon('eq-table','equity'); });
   }
 
   // ── 2) 🔍 Call Verification report ───────────────────────────────────────
@@ -677,7 +686,7 @@ window.PBX = (function(){
           <button class="btn btn-outline" style="padding:6px 14px" onclick="PBX.exportVerify()">⬇️ Excel</button>
         </div>
         <div id="pbxv-cov"></div>
-        <div class="pbx-sub" style="margin-bottom:10px">Every client the RM logged a call for on this day (or whose Last Call Date was changed in the form) is checked against the PBX — by Client Code or mobile number.</div>
+        <div class="pbx-sub" style="margin-bottom:10px">Every <b>Equity</b> client called on this day (call log, or Last Call Date changed in the form) is checked against the PBX — by Client Code or mobile number. Each client is counted under <b>their own RM</b>.</div>
         <div class="pbx-legend">
           <span style="background:${VI.ok.bg};color:${VI.ok.col}">✅ Verified</span>
           <span style="background:#fef3c7;color:${VI.try.col}">🟠 Only a missed / failed attempt</span>
@@ -714,8 +723,11 @@ window.PBX = (function(){
       const idx=await getMonth(m,true);
       // RM ke call logs: live + archive (dedupe by id)
       const byId={};
-      (DB.get('call_logs')||[]).forEach(l=>{ if(l&&l.date===date) byId[l.id]=l; });
-      try{ (await DB.fetchLogMonth('call_logs',m)).forEach(l=>{ if(l&&l.date===date&&!byId[l.id]) byId[l.id]=l; }); }catch(_){}
+      // sirf Equity clients ke logs; Megha / Anjali (back office) ke logs bahar
+      const want = l => l && l.date===date && l.seg!=='mf' && l.seg!=='lead' && !isExcl(l.by);
+      (DB.get('call_logs')||[]).forEach(l=>{ if(want(l)) byId[l.id]=l; });
+      try{ (await DB.fetchLogMonth('call_logs',m)).forEach(l=>{ if(want(l)&&!byId[l.id]) byId[l.id]=l; }); }catch(_){}
+      if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
       const eq={}, mf={}, ld={};
       (DB.get('eq_clients')||[]).forEach(c=>eq[c.id]=c);
       (DB.get('mf_clients')||[]).forEach(c=>mf[c.id]=c);
@@ -729,7 +741,7 @@ window.PBX = (function(){
         p.logs.push(l);
       });
       // form se Last Call Date daali par call log nahi bana
-      [['equity',eq],['mf',mf]].forEach(([seg,map])=>Object.values(map).forEach(c=>{
+      [['equity',eq]].forEach(([seg,map])=>Object.values(map).forEach(c=>{
         if(String(c.last_call_date||'').slice(0,10)===date && !per[seg+'|'+c.id]) per[seg+'|'+c.id]={seg,id:c.id,logs:[],formOnly:true};
       }));
       vRows=Object.values(per).map(p=>{
@@ -738,16 +750,16 @@ window.PBX = (function(){
         const last=p.logs[p.logs.length-1]||{};
         const v=verify(p.seg==='lead'?'lead':p.seg, c, date, last.ts);
         return {seg:p.seg, id:p.id, name:c.name||last.client_name||'—', code:c.code||'', mobile:c.mobile||'',
-          rm:c.rm||last.rm||'', by:last.by||(p.formOnly?'(form edit)':''), logT:last.ts?istTime(last.ts):'',
+          rm:c.rm||last.rm||'—', by:last.by||(p.formOnly?'(form edit)':''), logT:last.ts?istTime(last.ts):'',
           note:last.note||'', status:last.status||'', nLogs:p.logs.length, formOnly:!!p.formOnly, v};
-      });
+      }).filter(r=>!isExcl(r.rm));     // back-office RM ke clients bhi bahar
       const cov=idx.cov[date];
       $('pbxv-cov').innerHTML = cov
         ? `<div class="pbx-cov">📞 PBX file for this day covers <b>${cov.from.slice(0,5)} – ${cov.to.slice(0,5)}</b> · ${nf(cov.calls)} calls${cov.to<FULL_DAY_AFTER?' <span style="color:#b45309;font-weight:700">· Not the full day — calls logged after this time show ❔</span>':''}</div>`
         : '<div class="pbx-cov warn">⚠️ No PBX file has been uploaded for this day. Please use <b>📞 PBX Import</b> first.</div>';
       // RM filter options
       const sel=$('pbxv-rm'), keep=sel.value;
-      const rms=[...new Set(vRows.map(r=>r.by).filter(Boolean))].sort();
+      const rms=[...new Set(vRows.map(r=>r.rm).filter(Boolean))].sort();
       sel.innerHTML='<option value="">All RMs</option>'+rms.map(r=>`<option ${r===keep?'selected':''}>${esc(r)}</option>`).join('');
       renderVerify();
     }catch(e){ body.innerHTML='<div class="pbx-err">Could not load: '+esc(e.message||e)+'</div>'; }
@@ -759,14 +771,14 @@ window.PBX = (function(){
     const idx=idxFor(date);
     // RM summary (sab rows par, filter se pehle)
     const sum={};
-    vRows.forEach(r=>{ const s=sum[r.by||'—']=sum[r.by||'—']||{n:0,ok:0,try:0,bad:0,late:0,none:0}; s.n++; s[r.v.k]++; });
+    vRows.forEach(r=>{ const s=sum[r.rm||'—']=sum[r.rm||'—']||{n:0,ok:0,try:0,bad:0,late:0,none:0}; s.n++; s[r.v.k]++; });
     // PBX me RM ki asli calls (agent→CRM naam)
     const pbxBy={};
-    (idx?idx.entries:[]).filter(e=>e.date===date).forEach(e=>{ const k=e.by||e.agent||'—'; const s=pbxBy[k]=pbxBy[k]||{t:0,c:0,talk:0}; s.t++; if(/connected/i.test(e.status)&&!/not connected/i.test(e.status)){ s.c++; s.talk+=e.dur_sec||0; } });
+    (idx?idx.entries:[]).filter(e=>e.date===date).forEach(e=>{ const k=agentName(e); if(isExcl(k)) return; const s=pbxBy[k]=pbxBy[k]||{t:0,c:0,talk:0}; s.t++; if(/connected/i.test(e.status)&&!/not connected/i.test(e.status)){ s.c++; s.talk+=e.dur_sec||0; } });
     const names=[...new Set([...Object.keys(sum),...Object.keys(pbxBy)])].sort();
-    let h=`<div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>Click a row to see only that RM</small></div>
+    let h=`<div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>Equity clients only, grouped by the client’s RM · Megha and Anjali (back office) are not counted · Click a row to see only that RM</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
-      <th>RM</th><th class="num">Calls logged in CRM</th><th class="num">✅ Verified</th><th class="num">🟠 Attempt only</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
+      <th>RM</th><th class="num">Clients called (CRM)</th><th class="num">✅ Verified</th><th class="num">🟠 Attempt only</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
       (names.length? names.map(n=>{ const s=sum[n]||{n:0,ok:0,try:0,bad:0,late:0}; const p=pbxBy[n]||{t:0,c:0,talk:0};
         const pct=s.n? Math.round(100*s.bad/s.n):0;
         return `<tr style="cursor:pointer;${fr===n?'background:#eef6ff':''}" onclick="document.getElementById('pbxv-rm').value='${esc(n).replace(/'/g,"\\'")}';PBX.renderVerify()">
@@ -774,33 +786,34 @@ window.PBX = (function(){
           <td class="num" style="${s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':''}">${s.bad}${s.bad?` <small>(${pct}%)</small>`:''}</td><td class="num" style="color:#64748b">${s.late}</td>
           <td class="num">${p.t} / ${p.c}</td><td class="num">${fmtDur(p.talk)}</td></tr>`; }).join('')
       : '<tr><td colspan="8" class="pbx-empty">No data for this day</td></tr>')+`</tbody></table></div>`;
-    const list=vRows.filter(r=>(!fr||r.by===fr)&&(!fk||r.v.k===fk))
-      .sort((a,b)=>({bad:0,try:1,late:2,ok:3,none:4}[a.v.k]-{bad:0,try:1,late:2,ok:3,none:4}[b.v.k]) || String(a.by).localeCompare(String(b.by)));
+    const list=vRows.filter(r=>(!fr||r.rm===fr)&&(!fk||r.v.k===fk))
+      .sort((a,b)=>({bad:0,try:1,late:2,ok:3,none:4}[a.v.k]-{bad:0,try:1,late:2,ok:3,none:4}[b.v.k]) || String(a.rm).localeCompare(String(b.rm)));
     h+=`<div class="pbx-h">📋 Clients (${list.length})${fr?` <small>RM: <b>${esc(fr)}</b> · <a href="#" style="color:var(--teal)" onclick="event.preventDefault();document.getElementById('pbxv-rm').value='';PBX.renderVerify()">show all</a></small>`:''}</div>
       <div class="pbx-box" style="max-height:48vh"><table class="pbx-tbl"><thead><tr>
-      <th>Result</th><th>Client</th><th>Code / Mobile</th><th>Logged by</th><th>Log time</th><th>RM note</th><th>PBX calls that day</th></tr></thead><tbody>`+
+      <th>Result</th><th>Client</th><th>Code / Mobile</th><th>RM</th><th>Logged by</th><th>Log time</th><th>RM note</th><th>PBX calls that day</th></tr></thead><tbody>`+
       (list.length? list.map(r=>{ const vi=VI[r.v.k];
         return `<tr style="background:${vi.bg}">
           <td style="white-space:nowrap;color:${vi.col};font-weight:700" title="${esc(verTip(r.v))}">${vi.ic||'—'} ${vi.lbl}</td>
           <td><a href="#" onclick="event.preventDefault();${r.seg==='lead'?`viewLeadCalls('${r.id}')`:`viewClient('${r.id}','${r.seg}')`}" style="color:var(--navy);font-weight:700">${esc(r.name)}</a><span class="pbx-tag">${r.seg==='equity'?'EQ':r.seg==='mf'?'MF':'Lead'}</span></td>
           <td>${esc(r.code||'')}${r.code&&r.mobile?'<br>':''}<small>${esc(r.mobile||'')}</small></td>
+          <td><b>${esc(r.rm||'—')}</b></td>
           <td>${esc(r.by||'—')}${r.nLogs>1?` <small>(${r.nLogs} logs)</small>`:''}</td>
           <td>${r.formOnly?'<small style="color:#64748b">form edit</small>':esc((r.logT||'').slice(0,5))}</td>
           <td style="max-width:260px">${esc(r.status?r.status+' — ':'')}${esc(r.note||'')}</td>
-          <td>${r.v.calls&&r.v.calls.length? r.v.calls.map(e=>`${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(e.by||e.agent||'—')} · ${esc(e.dur||'')} · ${esc(e.status)}`).join('<br>') : '—'}</td></tr>`;}).join('')
-      : '<tr><td colspan="7" class="pbx-empty">No records</td></tr>')+`</tbody></table></div>`;
+          <td>${r.v.calls&&r.v.calls.length? r.v.calls.map(e=>`${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · ${esc(e.status)}`).join('<br>') : '—'}</td></tr>`;}).join('')
+      : '<tr><td colspan="8" class="pbx-empty">No records</td></tr>')+`</tbody></table></div>`;
     body.innerHTML=h;
   }
   function exportVerify(){
     const date=$('pbxv-date').value;
     const fr=$('pbxv-rm').value, fk=$('pbxv-k').value;
-    const list=vRows.filter(r=>(!fr||r.by===fr)&&(!fk||r.v.k===fk));
+    const list=vRows.filter(r=>(!fr||r.rm===fr)&&(!fk||r.v.k===fk));
     const byLbl={}; Object.values(VI).forEach(v=>{ byLbl[v.lbl]=v.xl; });
     const col=v=>byLbl[v]||null;
     dnXlsx('Call_Verification_'+date+'.xlsx','Call Verification — RM call log vs PBX — '+fmtDate(date),
-      [{header:'Result',width:28,color:col},{header:'Client',width:28},{header:'Segment',width:8},{header:'Code',width:11},{header:'Mobile',width:13},{header:'Logged By',width:12},{header:'Log Time',width:9},{header:'Call Status',width:12},{header:'RM Note',width:40},{header:'PBX Calls',width:50}],
-      list.map(r=>[VI[r.v.k].lbl, r.name, r.seg==='equity'?'EQ':r.seg==='mf'?'MF':'Lead', r.code, r.mobile, r.by, r.formOnly?'form edit':(r.logT||'').slice(0,5), r.status, r.note,
-        (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${e.by||e.agent||''} ${e.dur||''} ${e.status}`).join(' | ')]));
+      [{header:'Result',width:28,color:col},{header:'Client',width:28},{header:'Segment',width:8},{header:'Code',width:11},{header:'Mobile',width:13},{header:'RM',width:12},{header:'Logged By',width:12},{header:'Log Time',width:9},{header:'Call Status',width:12},{header:'RM Note',width:40},{header:'PBX Calls',width:50}],
+      list.map(r=>[VI[r.v.k].lbl, r.name, r.seg==='equity'?'EQ':r.seg==='mf'?'MF':'Lead', r.code, r.mobile, r.rm, r.by, r.formOnly?'form edit':(r.logT||'').slice(0,5), r.status, r.note,
+        (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${agentName(e)} ${e.dur||''} ${e.status}`).join(' | ')]));
   }
 
   // viewClient (dninvest-app-1.js) ko wrap karke PBX section jodte hain —
