@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-12-16-v2';
+  const APP_VERSION = '2026-12-16-v3';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -875,6 +875,33 @@ table th.stk, table td.stk{position:sticky;z-index:1;}
 table tbody td.stk{background-color:inherit;}
 table thead th.stk{z-index:5;}
 table .stk-last{box-shadow:3px 0 5px -3px rgba(16,30,60,.35);}
+
+/* ── Equity Clients action bar (16-Dec-2026): ek saaf line, admin tools dropdown me ── */
+.eq-actbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;justify-content:flex-end}
+.eq-actbar .eqab-group{display:inline-flex;background:#fff;border:1px solid #e3e8f0;border-radius:11px;padding:3px;gap:3px;box-shadow:0 1px 4px rgba(16,30,60,.06)}
+.eq-actbar .eqab-btn{border:none;background:transparent;color:var(--navy);font-family:inherit;font-weight:700;font-size:.76rem;line-height:1;padding:8px 12px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;transition:background .15s,color .15s}
+.eq-actbar .eqab-btn:hover{background:#eef3fc}
+.eq-actbar .eqab-teal{color:#0e7490}.eq-actbar .eqab-teal:hover{background:#e0f7fc}
+.eq-actbar .eqab-red{color:#b91c1c}.eq-actbar .eqab-red:hover{background:#fdf0ee}
+.eq-actbar .eqab-tools{position:relative;display:inline-flex}
+.eq-actbar .eqab-tools>.eqab-btn{background:#fff;border:1px solid #e3e8f0;box-shadow:0 1px 4px rgba(16,30,60,.06);padding:10px 12px;color:#475569}
+.eq-actbar .eqab-menu{display:none;position:absolute;right:0;top:calc(100% + 6px);background:#fff;border:1px solid #e3e8f0;border-radius:12px;box-shadow:0 12px 30px rgba(16,30,60,.18);padding:6px;min-width:230px;z-index:300;flex-direction:column}
+.eq-actbar .eqab-menu.open{display:flex}
+.eq-actbar .eqab-menu>button{border:none;background:none;text-align:left;padding:9px 12px;border-radius:8px;font-family:inherit;font-weight:600;font-size:.78rem;display:flex;color:var(--navy);cursor:pointer;width:100%;align-items:center;gap:6px}
+.eq-actbar .eqab-menu>button:hover{background:#f4f6fa}
+.eq-actbar .eqab-menu>button small{color:var(--gray);font-weight:500;margin-left:auto;text-transform:none}
+.eq-actbar .eqab-primary{background:linear-gradient(135deg,var(--navy2),var(--navy));color:#fff;padding:10px 18px;border-radius:11px;box-shadow:0 3px 10px rgba(10,20,50,.22)}
+.eq-actbar .eqab-primary:hover{background:linear-gradient(135deg,var(--navy3),var(--navy2));color:#fff}
+#page-eq-clients .page-hdr{flex-wrap:nowrap;align-items:center}
+@media(max-width:1100px){ #page-eq-clients .page-hdr{flex-wrap:wrap} .eq-actbar{justify-content:flex-start} }
+@media(max-width:800px){
+  .eq-actbar{width:100%;gap:6px}
+  .eq-actbar .eqab-group{flex:1 1 100%}
+  .eq-actbar .eqab-group .eqab-btn{flex:1;justify-content:center;min-height:42px}
+  .eq-actbar .eqab-tools,.eq-actbar .eqab-primary{flex:1 1 calc(50% - 6px);justify-content:center;min-height:44px}
+  .eq-actbar .eqab-tools>.eqab-btn{width:100%;justify-content:center}
+  .eq-actbar .eqab-menu{left:0;right:auto}
+}
 </style>
 <style id="premium-skin">
 /* ═══ PREMIUM SKIN — pure CSS polish layer, no functionality touched ═══ */
@@ -1609,16 +1636,25 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
       <div class="page" id="page-eq-clients">
         <div class="page-hdr">
           <div class="page-title">Equity Clients <span id="eq-total-label"></span></div>
-          <div class="hdr-actions">
-            <button class="btn btn-outline" onclick="exportCSV('equity')">⬇️ Export</button>
-            <button class="btn btn-outline" onclick="openEqImportModal()" id="eqImportBtn">📥 Import Excel</button>
-            <button class="btn btn-outline" onclick="PBX.open()" id="pbxImportBtn" style="display:none;border-color:#0891b2;color:#0891b2" title="Office PBX ki call report upload karke calls ko clients ke saath jodo">📞 PBX Calls Import</button>
-            <button class="btn btn-outline" onclick="PBX.openVerify()" id="pbxVerifyBtn" style="display:none;border-color:#b91c1c;color:#b91c1c" title="RM ne jo Last Call / call log daala, kya PBX me sach me call hui? Date-wise, RM-wise check">🔍 Call Verification</button>
-            <button class="btn btn-outline" onclick="openEqBulkModal()" id="eqBulkBtn" style="display:none">⇅ Bulk Update (RM / PAN / DOB)</button>
-            <button class="btn btn-outline" onclick="fixAllMobiles()" id="eqFixMobileBtn" style="display:none">🧹 Fix Mobile (91)</button>
-            <button class="btn btn-outline" onclick="fixStatusByLastTrade()" id="eqFixStatusBtn" style="display:none">🔄 Fix Status (Last Trade)</button>
-            <button class="btn btn-outline" onclick="backfillRemarksStreaks()" id="eqBackfillRmkBtn" style="display:none" title="Rebuild the Remarks same-streak count for existing clients from Call Log / Activity Log history">⚠️ Backfill Remarks Streak</button>
-            <button class="btn btn-primary" id="eqAddClientBtn" onclick="openAddClient('equity')">+ Add Client</button>
+          <div class="hdr-actions eq-actbar">
+            <div class="eqab-group">
+              <button class="eqab-btn" onclick="exportCSV('equity')" title="Filter kiye hue clients Excel me">⬇️ Export</button>
+              <button class="eqab-btn" onclick="openEqImportModal()" id="eqImportBtn">📥 Import Excel</button>
+            </div>
+            <div class="eqab-group eqab-pbx">
+              <button class="eqab-btn eqab-teal" onclick="PBX.open()" id="pbxImportBtn" style="display:none" title="Office PBX ki call report upload karke calls ko clients ke saath jodo">📞 PBX Import</button>
+              <button class="eqab-btn eqab-red" onclick="PBX.openVerify()" id="pbxVerifyBtn" style="display:none" title="RM ne jo Last Call / call log daala, kya PBX me sach me call hui? Date-wise, RM-wise check">🔍 Call Verification</button>
+            </div>
+            <div class="eqab-tools" id="eqToolsWrap" style="display:none">
+              <button class="eqab-btn" onclick="eqToolsToggle(event)" id="eqToolsBtn" title="Admin tools">⚙️ Admin Tools <span style="font-size:.7em">▾</span></button>
+              <div class="eqab-menu" id="eqToolsMenu">
+                <button onclick="eqToolsClose();openEqBulkModal()" id="eqBulkBtn" style="display:none">⇅ Bulk Update <small>RM / PAN / DOB</small></button>
+                <button onclick="eqToolsClose();fixAllMobiles()" id="eqFixMobileBtn" style="display:none">🧹 Fix Mobile <small>91 hatao</small></button>
+                <button onclick="eqToolsClose();fixStatusByLastTrade()" id="eqFixStatusBtn" style="display:none">🔄 Fix Status <small>Last Trade se</small></button>
+                <button onclick="eqToolsClose();backfillRemarksStreak()" id="eqBackfillRmkBtn" style="display:none" title="Rebuild the Remarks same-streak count for existing clients from Call Log / Activity Log history">⚠️ Backfill Remarks Streak</button>
+              </div>
+            </div>
+            <button class="eqab-btn eqab-primary" id="eqAddClientBtn" onclick="openAddClient('equity')">＋ Add Client</button>
           </div>
         </div>
         <div class="filters" id="eq-filters">
@@ -1638,10 +1674,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="H">🟣 H — HNI</option>
             <option value="MH">🟢🟣 M+H — Both</option>
             <option value="NONE">⬜ Not MF Client</option></select>
-          <select onchange="filterEq()" id="eq-stale" title="Remarks text hasn't changed across this many updates in a row" style="background:#FFF5F5;border:1px solid #F5B8B8;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">⚠️ Stale Remarks</option>
-            <option value="3">3+ same updates</option>
-            <option value="5">5+ same updates</option>
-            <option value="10">10+ same updates</option></select>
           <div class="filter-sep"></div>
           <select onchange="changePageSize('eq',this.value)" id="eq-pagesize" style="max-width:98px;background:#FBF9FE;border:1px solid #D8C2F0;color:#1F2937;font-weight:500">
             <option value="50">50 / page</option>
@@ -1779,10 +1811,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="H">🟣 H — HNI</option>
             <option value="EH">🔵🟣 E+H — Both</option>
             <option value="NONE">⬜ Not Equity Client</option></select>
-          <select onchange="filterMf()" id="mf-stale" title="Remarks text hasn't changed across this many updates in a row" style="background:#FFF5F5;border:1px solid #F5B8B8;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">⚠️ Stale Remarks</option>
-            <option value="3">3+ same updates</option>
-            <option value="5">5+ same updates</option>
-            <option value="10">10+ same updates</option></select>
           <div class="filter-sep"></div>
           <select onchange="changePageSize('mf',this.value)" id="mf-pagesize" style="max-width:98px;background:#FEFCF7;border:1px solid #EBCB8E;color:#1F2937;font-weight:500">
             <option value="50">50 / page</option>
@@ -3481,7 +3509,24 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 <script src="dninvest-profile-plan.js?v=2026-11-25-v1"></script>
 
 <!-- 16-Dec-2026: PBX call report import (calls → client history + Last Call Date) -->
-<script src="dninvest-pbx.js?v=2026-12-16-v2"></script>
+<script>
+/* Equity action bar — Admin Tools dropdown (16-Dec-2026). Menu ke andar ke
+   buttons ki visibility app-1.js hi set karta hai (admin-only); jab ek bhi
+   dikhne layak na ho to "Admin Tools" button khud chhup jata hai. */
+function eqToolsToggle(e){ e.stopPropagation(); document.getElementById('eqToolsMenu').classList.toggle('open'); }
+function eqToolsClose(){ const m=document.getElementById('eqToolsMenu'); if(m) m.classList.remove('open'); }
+document.addEventListener('click',e=>{ if(!e.target.closest('#eqToolsWrap')) eqToolsClose(); });
+setInterval(function(){
+  var w=document.getElementById('eqToolsWrap'), m=document.getElementById('eqToolsMenu'); if(!w||!m) return;
+  var any=[].some.call(m.children,function(b){ return b.style.display && b.style.display!=='none'; });
+  var want=any?'inline-flex':'none'; if(w.style.display!==want) w.style.display=want;
+  [].forEach.call(document.querySelectorAll('.eq-actbar .eqab-group'),function(g){
+    var vis=[].some.call(g.children,function(b){ return b.style.display!=='none'; });
+    var gw=vis?'inline-flex':'none'; if(g.style.display!==gw) g.style.display=gw;
+  });
+},1200);
+</script>
+<script src="dninvest-pbx.js?v=2026-12-16-v3"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">
