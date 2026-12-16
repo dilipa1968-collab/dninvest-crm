@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-11-25-v8';
+  const APP_VERSION = '2026-12-16-v1';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -1612,6 +1612,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <div class="hdr-actions">
             <button class="btn btn-outline" onclick="exportCSV('equity')">⬇️ Export</button>
             <button class="btn btn-outline" onclick="openEqImportModal()" id="eqImportBtn">📥 Import Excel</button>
+            <button class="btn btn-outline" onclick="PBX.open()" id="pbxImportBtn" style="display:none;border-color:#0891b2;color:#0891b2" title="Office PBX ki call report upload karke calls ko clients ke saath jodo">📞 PBX Calls Import</button>
             <button class="btn btn-outline" onclick="openEqBulkModal()" id="eqBulkBtn" style="display:none">⇅ Bulk Update (RM / PAN / DOB)</button>
             <button class="btn btn-outline" onclick="fixAllMobiles()" id="eqFixMobileBtn" style="display:none">🧹 Fix Mobile (91)</button>
             <button class="btn btn-outline" onclick="fixStatusByLastTrade()" id="eqFixStatusBtn" style="display:none">🔄 Fix Status (Last Trade)</button>
@@ -3472,11 +3473,14 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 
 <script src="dninvest-app-2.js?v=2026-10-13-v2"></script>
 
-<script src="dninvest-backoffice.js?v=2026-11-25-v1"></script>
+<script src="dninvest-backoffice.js?v=2026-11-19-v1"></script>
 
 <script src="dninvest-profiles.js?v=2026-11-25-v3"></script>
 
 <script src="dninvest-profile-plan.js?v=2026-11-25-v1"></script>
+
+<!-- 16-Dec-2026: PBX call report import (calls → client history + Last Call Date) -->
+<script src="dninvest-pbx.js?v=2026-12-16-v1"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">
