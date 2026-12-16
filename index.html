@@ -1642,8 +1642,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
               <button class="eqab-btn" onclick="openEqImportModal()" id="eqImportBtn">📥 Import Excel</button>
             </div>
             <div class="eqab-group eqab-pbx">
-              <button class="eqab-btn eqab-teal" onclick="PBX.open()" id="pbxImportBtn" style="display:none" title="Office PBX ki call report upload karke calls ko clients ke saath jodo">📞 PBX Import</button>
-              <button class="eqab-btn eqab-red" onclick="PBX.openVerify()" id="pbxVerifyBtn" style="display:none" title="RM ne jo Last Call / call log daala, kya PBX me sach me call hui? Date-wise, RM-wise check">🔍 Call Verification</button>
+              <button class="eqab-btn eqab-teal" onclick="PBX.open()" id="pbxImportBtn" style="display:none" title="Upload the office PBX call report and link each call to its client">📞 PBX Import</button>
+              <button class="eqab-btn eqab-red" onclick="PBX.openVerify()" id="pbxVerifyBtn" style="display:none" title="Check whether calls logged by RMs really happened in the PBX — by date and by RM">🔍 Call Verification</button>
             </div>
             <div class="eqab-tools" id="eqToolsWrap" style="display:none">
               <button class="eqab-btn" onclick="eqToolsToggle(event)" id="eqToolsBtn" title="Admin tools">⚙️ Admin Tools <span style="font-size:.7em">▾</span></button>
@@ -3526,7 +3526,7 @@ setInterval(function(){
   });
 },1200);
 </script>
-<script src="dninvest-pbx.js?v=2026-12-16-v3"></script>
+<script src="dninvest-pbx.js?v=2026-12-16-v4"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">
