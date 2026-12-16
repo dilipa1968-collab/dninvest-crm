@@ -480,7 +480,7 @@ window.PBX = (function(){
       if(updMf.length) await DB.setClientsBulk('mf_clients',updMf);
 
       closeModal('pbxModal');
-      refreshAfterImport();
+      refreshAfterImport([...new Set(entries.map(e=>e.date.slice(0,7)))]);
       toast(`✅ ${nf(entries.length)} PBX calls saved · Last Call Date updated for ${nf(updEq.length)} Equity and ${nf(updMf.length)} MF clients`,'success');
       try{ const pg=getCurrentPageId(); if(pg==='eq-clients') renderEqTable(); else if(pg==='mf-clients') renderMfTable(); updateBadges(); }catch(_){}
     }catch(e){
@@ -498,7 +498,7 @@ window.PBX = (function(){
       await window.waitForFdb(8000);
       const months=await DB.listLogMonths(KEY);
       const use=allMonths?months:months.slice(0,3);
-      const all=[].concat(...await Promise.all(use.map(m=>DB.fetchLogMonth(KEY,m.month))));
+      const all=[].concat(...await Promise.all(use.map(m=>loadArch(KEY,m.month))));   // device cache — Clear Cache ke baad bhi turant
       const k=seg+'|'+id;
       const mine=all.filter(e=>(e.client_keys||[]).includes(k)).sort((a,b)=>String(b.ts).localeCompare(String(a.ts)));
       const more = !allMonths && months.length>3;
@@ -551,6 +551,66 @@ window.PBX = (function(){
     });
     return {byKey,byMob,byCode,cov,byCall,entries:entries||[]};
   }
+  /* ── Device cache (16-Dec-2026) ────────────────────────────────────────
+     "Clear Cache" button sirf localStorage saaf karta hai — uske baad har
+     baar PBX / call-log / order archive ka POORA mahina Firestore se dobara
+     aata tha (aur usi waqt CRM baaki sab bhi re-sync kar raha hota hai), isliye
+     popup der se khulta tha. Ab archive months browser ke IndexedDB me rakhe
+     jaate hain (Clear Cache use nahi chhoota):
+       • popup turant purane (device) data se banta hai
+       • peeche se Firestore ka taaza data aata hai; kuch badla ho to
+         screen khud refresh ho jaati hai (stale-while-revalidate)          */
+  let idbP=null;
+  function idb(){
+    if(idbP) return idbP;
+    idbP=new Promise(res=>{ try{ const r=indexedDB.open('dninvest_pbx_cache',1);
+      r.onupgradeneeded=()=>{ try{ r.result.createObjectStore('kv'); }catch(_){} };
+      r.onsuccess=()=>res(r.result); r.onerror=()=>res(null); r.onblocked=()=>res(null);
+    }catch(e){ res(null); } });
+    return idbP;
+  }
+  async function idbGet(k){ const db=await idb(); if(!db) return null;
+    return new Promise(res=>{ try{ const q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=()=>res(q.result||null); q.onerror=()=>res(null); }catch(e){ res(null); } }); }
+  async function idbSet(k,v){ const db=await idb(); if(!db) return; try{ db.transaction('kv','readwrite').objectStore('kv').put(v,k); }catch(e){} }
+
+  const archMem={}, archFlight={};
+  const sig = d => !d ? '' : d.length+'|'+((d[0]||{}).id||'')+'|'+((d[d.length-1]||{}).id||'');
+  // key = 'pbx_calls' | 'call_logs' | 'trade_reco'; onUpdate = naya data aaya to kya karein
+  // opts.fresh = server se taaza hi chahiye (upload / import ke turant baad)
+  async function loadArch(key, month, onUpdate, opts){
+    const ck=key+'|'+month, fresh=opts&&opts.fresh;
+    const mem=archMem[ck];
+    if(!fresh && mem && Date.now()-mem.at<60000) return mem.data;
+    const fetchFresh=()=>{
+      if(archFlight[ck]) return archFlight[ck];
+      archFlight[ck]=(async()=>{
+        try{
+          await window.waitForFdb(8000);
+          const d=await DB.fetchLogMonth(key,month) || [];
+          archMem[ck]={at:Date.now(), data:d};
+          idbSet(ck,{at:Date.now(), data:d});
+          return d;
+        }finally{ delete archFlight[ck]; }
+      })();
+      return archFlight[ck];
+    };
+    if(fresh) return fetchFresh();
+    let base = mem ? mem.data : null;
+    if(!base){ const st=await idbGet(ck); if(st && Array.isArray(st.data)){ base=st.data; archMem[ck]={at:0, data:base}; } }
+    if(base){
+      fetchFresh().then(d=>{ if(sig(d)!==sig(base) && onUpdate) onUpdate(); }).catch(e=>console.log('pbx bg refresh err',key,month,e));
+      return base;
+    }
+    return fetchFresh();
+  }
+  function dropArch(key){ Object.keys(archMem).forEach(k=>{ if(k.startsWith(key+'|')) delete archMem[k]; }); }
+  // naya data aaya — khuli screen chupchap dobara banao
+  function onArchUpdate(){
+    decorateSoon('eq-table','equity');
+    const mod=$('pbxVerModal');
+    if(mod && mod.classList.contains('open')) runVerify(true);
+  }
+
   async function getMonth(m, force){
     const c=monthCache[m];
     const fresh = c && (Date.now()-c.at < (m===today().slice(0,7)?120000:600000));
@@ -558,8 +618,11 @@ window.PBX = (function(){
     if(loading[m]) return loading[m];
     loading[m]=(async()=>{
       try{
-        await window.waitForFdb(8000);
-        const list=await DB.fetchLogMonth(KEY,m);
+        const list=await loadArch(KEY,m,()=>{
+          const d=(archMem[KEY+'|'+m]||{}).data||[];
+          monthCache[m]={at:Date.now(), idx:buildIdx(d)};
+          onArchUpdate();
+        }, {fresh:force==='fresh'});
         monthCache[m]={at:Date.now(), idx:buildIdx(list)};
         return monthCache[m].idx;
       }catch(e){
@@ -667,9 +730,11 @@ window.PBX = (function(){
     const t=today(); const prev=(()=>{ const d=new Date(t+'T00:00:00'); d.setDate(0); return d.getFullYear()+'-'+pad(d.getMonth()+1); })();
     Promise.all([getMonth(t.slice(0,7)),getMonth(prev)]).then(()=>{ decorateSoon('eq-table','equity'); });
   }
-  function refreshAfterImport(){
+  function refreshAfterImport(months){
     Object.keys(monthCache).forEach(k=>delete monthCache[k]);
-    if(obsStarted) getMonth(today().slice(0,7),true).then(()=>{ decorateSoon('eq-table','equity'); });
+    dropArch(KEY);
+    const ms=[...new Set([today().slice(0,7)].concat(months||[]))];
+    Promise.all(ms.map(m=>getMonth(m,'fresh'))).then(()=>{ decorateSoon('eq-table','equity'); });
   }
 
   // ── 2) 🔍 Call Verification report ───────────────────────────────────────
@@ -744,20 +809,22 @@ window.PBX = (function(){
     }
     runVerify();
   }
-  async function runVerify(){
-    if(vTab==='orders') return runOrders();
+  async function runVerify(quiet){
+    if(quiet===true){} else quiet=false;        // onchange se event aata hai — use 'quiet' mat samjho
+    if(vTab==='orders') return runOrders(quiet);
     const date=$('pbxv-date').value; if(!date) return;
     const body=$('pbxv-body');
-    body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading PBX calls and RM call logs…</div>';
+    if(!quiet) body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading PBX calls and RM call logs…</div>';
     try{
       const m=date.slice(0,7);
+      const clP=loadArch('call_logs',m,onArchUpdate).catch(()=>[]);   // saath-saath mangao
       const idx=await getMonth(m,true);
       // RM ke call logs: live + archive (dedupe by id)
       const byId={};
       // sirf Equity clients ke logs; Megha / Anjali (back office) ke logs bahar
       const want = l => l && l.date===date && l.seg!=='mf' && l.seg!=='lead' && !isExcl(l.by);
       (DB.get('call_logs')||[]).forEach(l=>{ if(want(l)) byId[l.id]=l; });
-      try{ (await DB.fetchLogMonth('call_logs',m)).forEach(l=>{ if(want(l)&&!byId[l.id]) byId[l.id]=l; }); }catch(_){}
+      try{ (await clP).forEach(l=>{ if(want(l)&&!byId[l.id]) byId[l.id]=l; }); }catch(_){}
       if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
       const eq={}, mf={}, ld={};
       (DB.get('eq_clients')||[]).forEach(c=>eq[c.id]=c);
@@ -953,21 +1020,21 @@ window.PBX = (function(){
         const dates=[...new Set(list.map(o=>o.date))].sort();
         $('pbxv-date').value=dates[dates.length-1];
         toast(`✅ ${nf(list.length)} orders saved (${dates.map(d=>fmtDate(d)).join(', ')}). Orders already saved earlier are kept as they were.`,'success');
-        runOrders();
+        dropArch(OKEY);
+        runOrders(false, true);
       }catch(err){ console.log(err); body.innerHTML='<div class="pbx-err">❌ Could not save the file: '+esc(err.message||err)+'</div>'; }
     };
     reader.onerror=()=>{ body.innerHTML='<div class="pbx-err">❌ Could not open this file.</div>'; };
     reader.readAsArrayBuffer(f);
   }
 
-  async function runOrders(){
+  async function runOrders(quiet, fresh){
     const date=$('pbxv-date').value; if(!date) return;
     const body=$('pbxv-body');
-    body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading orders and PBX calls…</div>';
+    if(quiet!==true) body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading orders and PBX calls…</div>';
     try{
       const m=date.slice(0,7);
-      await window.waitForFdb(8000);
-      const [idx, list] = await Promise.all([getMonth(m,true), DB.fetchLogMonth(OKEY,m)]);
+      const [idx, list] = await Promise.all([getMonth(m,true), loadArch(OKEY,m,onArchUpdate,{fresh:!!fresh})]);
       if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
       const byCode={}; (DB.get('eq_clients')||[]).forEach(c=>{ if(c.code) byCode[normCode(c.code)]=c; });
       const dayList=(list||[]).filter(o=>o.date===date);
