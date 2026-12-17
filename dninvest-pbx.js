@@ -133,6 +133,12 @@ window.PBX = (function(){
 .pbx-tbl th{background:#f1f5f9;color:#334155;font-weight:700;text-align:left;padding:8px 10px;white-space:nowrap}
 .pbx-box.scroll .pbx-tbl thead th{position:sticky;top:0;z-index:1}
 .pbx-tbl tfoot td{background:#eef2f7;font-weight:800;color:var(--navy);border-top:2px solid #cbd5e1;padding:8px 10px}
+.pbx-clk{cursor:pointer}
+.pbx-clk:hover{text-decoration:underline;text-underline-offset:3px;background:#e0f2fe!important}
+.pbx-stat.pbx-clk{transition:transform .1s,box-shadow .1s}
+.pbx-stat.pbx-clk:hover{text-decoration:none;transform:translateY(-1px);box-shadow:0 4px 12px rgba(15,31,61,.10)}
+.pbx-stat.on{outline:2px solid var(--c);outline-offset:-1px}
+.pbx-filt{display:inline-flex;gap:6px;align-items:center;background:#eef6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:20px;padding:2px 10px;font-size:.74rem;font-weight:600}
 .pbx-info{display:flex;gap:8px;align-items:center;font-size:.8rem;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:8px 12px;margin:8px 0}
 .pbx-sys{background:#f1f5f9;color:#64748b}
 .pbx-tbl td{padding:7px 10px;border-top:1px solid #eef2f7;vertical-align:top;text-transform:none}
@@ -589,6 +595,28 @@ window.PBX = (function(){
     return `<span class="pbx-pill ${ok?'pbx-ok':'pbx-no'}">${esc(s)}</span>`;
   }
   const stat=(n,l,col)=>`<div class="pbx-stat" style="--c:${col}"><div class="n">${nf(n)}</div><div class="l">${l}</div></div>`;
+  // ── Clickable numbers (17-Dec-2026): kisi bhi number pe click → neeche ki list me sirf wahi ──
+  const jsq = v => String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;');
+  const pickJs = (rm,k) => `event.stopPropagation();PBX.pick('${jsq(rm)}','${k||''}')`;
+  // summary card (rm='' = sab RMs)
+  const statC=(n,l,col,k,cur)=>`<div class="pbx-stat${n?' pbx-clk':''}${cur?' on':''}" style="--c:${col}"${n?` onclick="${pickJs('',k)}" title="Click to see only these"`:''}><div class="n">${nf(n)}</div><div class="l">${l}</div></div>`;
+  // table cell
+  const numC=(v,rm,k,style,extra)=>`<td class="num${(+v)?' pbx-clk':''}" style="${style||''}"${(+v)?` onclick="${pickJs(rm,k)}" title="Click to see only these"`:''}>${nf(v)}${extra||''}</td>`;
+  function pick(rm,k){
+    if(!myRm()) $('pbxv-rm').value=rm||'';
+    $('pbxv-k').value=k||'';
+    renderVerify();
+    setTimeout(()=>{ const h=$('pbxv-listh'); if(h) h.scrollIntoView({behavior:'smooth',block:'start'}); },30);
+  }
+  // list heading: kaunsa filter laga hai + "show all"
+  function filtHtml(fr,me){
+    const ksel=$('pbxv-k'), k=ksel.value;
+    const parts=[];
+    if(fr && !me) parts.push(`RM: <b>${esc(fr)}</b>`);
+    if(k) parts.push(`<b>${esc(ksel.options[ksel.selectedIndex].text)}</b>`);
+    if(!parts.length) return '';
+    return ` <span class="pbx-filt">${parts.join(' · ')} <a href="#" style="color:var(--teal)" onclick="event.preventDefault();PBX.pick('','')">✕ show all</a></span>`;
+  }
 
   const isConS = st => /connected/i.test(st||'') && !/not connected/i.test(st||'');
   function renderPreview(){
@@ -1182,22 +1210,24 @@ window.PBX = (function(){
     const T={n:0,ok:0,fam:0,try:0,bad:0,late:0,t:0,c:0,talk:0};
     names.forEach(n=>{ const s=sum[n]||{}, p=pbxBy[n]||{}; ['n','ok','fam','try','bad','late'].forEach(k=>T[k]+=s[k]||0); T.t+=p.t||0; T.c+=p.c||0; T.talk+=p.talk||0; });
     let h=`<div class="pbx-stats" style="margin-top:4px">
-        ${stat(T.n,'Clients called (CRM)','#0f1f3d')}${stat(T.ok,'✅ Verified','#0f7a45')}${stat(T.fam,'👪 Via family','#6d28d9')}${stat(T.try,'🟠 Attempt only','#b45309')}${stat(T.bad,'❌ Not in PBX','#b91c1c')}${stat(T.late,'❔ Cannot verify','#64748b')}${stat(T.c,'📞 PBX connected calls','#0891b2')}
+        ${statC(T.n,'Clients called (CRM)','#0f1f3d','',!fk&&!fr)}${statC(T.ok,'✅ Verified','#0f7a45','ok',fk==='ok')}${statC(T.fam,'👪 Via family','#6d28d9','fam',fk==='fam')}${statC(T.try,'🟠 Attempt only','#b45309','try',fk==='try')}${statC(T.bad,'❌ Not in PBX','#b91c1c','bad',fk==='bad')}${statC(T.late,'❔ Cannot verify','#64748b','late',fk==='late')}${stat(T.c,'📞 PBX connected calls','#0891b2')}
       </div>
-      <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your Equity clients only':'Equity clients only, grouped by the client’s RM · Megha and Anjali (back office) are not counted · Click a row to see only that RM'}</small></div>
+      <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your Equity clients only':'Equity clients only, grouped by the client’s RM · Megha and Anjali (back office) are not counted'} · <b>Click any number</b> to see those clients</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
       <th>RM</th><th class="num">Clients called (CRM)</th><th class="num">✅ Verified</th><th class="num">👪 Via family</th><th class="num">🟠 Attempt only</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
       (names.length? names.map(n=>{ const s=sum[n]||{n:0,ok:0,fam:0,try:0,bad:0,late:0}; const p=pbxBy[n]||{t:0,c:0,talk:0};
         const pct=s.n? Math.round(100*s.bad/s.n):0;
-        const trOpen = me ? '<tr>' : `<tr style="cursor:pointer;${fr===n?'background:#eef6ff':''}" onclick="document.getElementById('pbxv-rm').value='${esc(n).replace(/'/g,"\\'")}';PBX.renderVerify()">`;
-        return `${trOpen}
-          <td><b>${esc(n)}</b></td><td class="num">${s.n}</td><td class="num" style="color:#0f7a45;font-weight:700">${s.ok}</td><td class="num" style="color:#6d28d9;font-weight:700">${s.fam||0}</td><td class="num" style="color:#b45309">${s.try}</td>
-          <td class="num" style="${s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':''}">${s.bad}${s.bad?` <small>(${pct}%)</small>`:''}</td><td class="num" style="color:#64748b">${s.late}</td>
+        const rn = sum[n] ? n : null;     // sirf PBX me hai (CRM me koi client nahi) — click nahi
+        const cl=(v,k,st,ex)=> rn===null ? `<td class="num" style="${st||''}">${nf(v)}${ex||''}</td>` : numC(v,rn,k,st,ex);
+        return `<tr${fr===n?' style="background:#eef6ff"':''}>
+          <td${rn!==null&&!me?` class="pbx-clk" onclick="${pickJs(n,'')}" title="Click to see only this RM"`:''}><b>${esc(n)}</b></td>
+          ${cl(s.n,'')}${cl(s.ok,'ok','color:#0f7a45;font-weight:700')}${cl(s.fam||0,'fam','color:#6d28d9;font-weight:700')}${cl(s.try,'try','color:#b45309')}
+          ${cl(s.bad,'bad',s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':'',s.bad?` <small>(${pct}%)</small>`:'')}${cl(s.late,'late','color:#64748b')}
           <td class="num">${nf(p.t)} / ${nf(p.c)}</td><td class="num">${fmtDur(p.talk)}</td></tr>`; }).join('')
-      : '<tr><td colspan="9" class="pbx-empty">No data for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td><td class="num">${nf(T.n)}</td><td class="num">${nf(T.ok)}</td><td class="num">${nf(T.fam)}</td><td class="num">${nf(T.try)}</td><td class="num">${nf(T.bad)}${T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:''}</td><td class="num">${nf(T.late)}</td><td class="num">${nf(T.t)} / ${nf(T.c)}</td><td class="num">${fmtDur(T.talk)}</td></tr></tfoot>`:''}</table></div>`;
+      : '<tr><td colspan="9" class="pbx-empty">No data for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td>${numC(T.n,'','')}${numC(T.ok,'','ok')}${numC(T.fam,'','fam')}${numC(T.try,'','try')}${numC(T.bad,'','bad','',T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:'')}${numC(T.late,'','late')}<td class="num">${nf(T.t)} / ${nf(T.c)}</td><td class="num">${fmtDur(T.talk)}</td></tr></tfoot>`:''}</table></div>`;
     const list=vRows.filter(r=>(!fr||r.rm===fr)&&(!fk||r.v.k===fk))
       .sort((a,b)=>({bad:0,try:1,late:2,fam:3,ok:4,none:5}[a.v.k]-{bad:0,try:1,late:2,fam:3,ok:4,none:5}[b.v.k]) || String(a.rm).localeCompare(String(b.rm)));
-    h+=`<div class="pbx-h">📋 Clients (${list.length})${(fr&&!me)?` <small>RM: <b>${esc(fr)}</b> · <a href="#" style="color:var(--teal)" onclick="event.preventDefault();document.getElementById('pbxv-rm').value='';PBX.renderVerify()">show all</a></small>`:''}</div>
+    h+=`<div class="pbx-h" id="pbxv-listh">📋 Clients (${list.length})${filtHtml(fr,me)}</div>
       <div class="pbx-box scroll" style="max-height:48vh"><table class="pbx-tbl"><thead><tr>
       <th>Result</th><th>Client</th><th>Code / Mobile</th><th>RM</th><th>Logged by</th><th>Log time</th><th>RM note</th><th>PBX calls that day</th></tr></thead><tbody>`+
       (list.length? list.map(r=>{ const vi=VI[r.v.k];
@@ -1372,7 +1402,7 @@ window.PBX = (function(){
 
   function orderFilter(){
     const fr=myRm() || $('pbxv-rm').value, fk=$('pbxv-k').value, ex=$('pbxv-exec').checked;
-    return oRows.filter(r=>(!fr||r.rm===fr) && (!ex||isExec(r)) && (!fk || (fk==='nonreco'?isNonReco(r):r.v.k===fk)));
+    return oRows.filter(r=>(!fr||r.rm===fr) && (!ex||isExec(r)) && (!fk || (fk==='nonreco'?isNonReco(r):fk==='late'?(r.v.k==='late'||r.v.k==='none'):r.v.k===fk)));
   }
   const ordTxt = r => `${r.side==='B'?'Buy':r.side==='S'?'Sell':esc(r.side)} ${esc(r.script)} · ${nf(r.qty)} @ ${r.rate}`;
   // Order ke aas-paas ki calls: pehle wali aakhri 2 + baad wali pehli 1 (baaki "+N more")
@@ -1398,21 +1428,22 @@ window.PBX = (function(){
     const T={n:0,ok:0,try:0,after:0,bad:0,late:0,nr:0,cl:new Set()};
     names.forEach(n=>{ const s=sum[n]; ['n','ok','try','after','bad','nr'].forEach(k=>T[k]+=s[k]); T.late+=s.late+s.none; s.cl.forEach(c=>T.cl.add(c)); });
     const tot=base.length, okN=base.filter(r=>r.v.k==='ok').length, badN=base.filter(r=>r.v.k==='bad').length, aftN=base.filter(r=>r.v.k==='after').length, nrN=base.filter(isNonReco).length;
+    const fk=$('pbxv-k').value;
     let h=`<div class="pbx-stats" style="margin-top:4px">
-        ${stat(tot,'Orders','#0f1f3d')}${stat(okN,'✅ Call before order','#0f7a45')}${stat(aftN,'⏱️ Call only after','#6d28d9')}${stat(badN,'❌ No call with client','#b91c1c')}${stat(nrN,'⚠️ Broker: Non Reconciled','#c2600a')}
+        ${statC(tot,'Orders','#0f1f3d','',!fk&&!fr)}${statC(okN,'✅ Call before order','#0f7a45','ok',fk==='ok')}${statC(aftN,'⏱️ Call only after','#6d28d9','after',fk==='after')}${statC(badN,'❌ No call with client','#b91c1c','bad',fk==='bad')}${statC(nrN,'⚠️ Broker: Non Reconciled','#c2600a','nonreco',fk==='nonreco')}
       </div>
-      <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your clients’ orders only':'Grouped by the client’s RM · Click a row to see only that RM'}</small></div>
+      <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your clients’ orders only':'Grouped by the client’s RM'} · <b>Click any number</b> to see those orders</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
       <th>RM</th><th class="num">Orders</th><th class="num">Clients</th><th class="num">✅ Call before</th><th class="num">🟠 Missed only</th><th class="num">⏱️ Call after</th><th class="num">❌ No call</th><th class="num">❔ Cannot verify</th><th class="num">⚠️ Broker non-reco</th></tr></thead><tbody>`+
       (names.length ? names.map(n=>{ const s=sum[n]; const pct=s.n?Math.round(100*s.bad/s.n):0;
-        const trOpen = me ? '<tr>' : `<tr style="cursor:pointer;${fr===n?'background:#eef6ff':''}" onclick="document.getElementById('pbxv-rm').value='${esc(n).replace(/'/g,"\\'")}';PBX.renderVerify()">`;
-        return `${trOpen}<td><b>${esc(n)}</b></td><td class="num">${s.n}</td><td class="num">${s.cl.size}</td><td class="num" style="color:#0f7a45;font-weight:700">${s.ok}</td><td class="num" style="color:#b45309">${s.try}</td>
-          <td class="num" style="color:#6d28d9">${s.after}</td><td class="num" style="${s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':''}">${s.bad}${s.bad?` <small>(${pct}%)</small>`:''}</td>
-          <td class="num" style="color:#64748b">${s.late+s.none}</td><td class="num" style="${s.nr?'color:#c2600a;font-weight:700':''}">${s.nr}</td></tr>`; }).join('')
-      : '<tr><td colspan="9" class="pbx-empty">No orders for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td><td class="num">${nf(T.n)}</td><td class="num">${nf(T.cl.size)}</td><td class="num">${nf(T.ok)}</td><td class="num">${nf(T.try)}</td><td class="num">${nf(T.after)}</td><td class="num">${nf(T.bad)}${T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:''}</td><td class="num">${nf(T.late)}</td><td class="num">${nf(T.nr)}</td></tr></tfoot>`:''}</table></div>`;
+        return `<tr${fr===n?' style="background:#eef6ff"':''}><td${!me?` class="pbx-clk" onclick="${pickJs(n,'')}" title="Click to see only this RM"`:''}><b>${esc(n)}</b></td>
+          ${numC(s.n,n,'')}${numC(s.cl.size,n,'')}${numC(s.ok,n,'ok','color:#0f7a45;font-weight:700')}${numC(s.try,n,'try','color:#b45309')}
+          ${numC(s.after,n,'after','color:#6d28d9')}${numC(s.bad,n,'bad',s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':'',s.bad?` <small>(${pct}%)</small>`:'')}
+          ${numC(s.late+s.none,n,'late','color:#64748b')}${numC(s.nr,n,'nonreco',s.nr?'color:#c2600a;font-weight:700':'')}</tr>`; }).join('')
+      : '<tr><td colspan="9" class="pbx-empty">No orders for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td>${numC(T.n,'','')}${numC(T.cl.size,'','')}${numC(T.ok,'','ok')}${numC(T.try,'','try')}${numC(T.after,'','after')}${numC(T.bad,'','bad','',T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:'')}${numC(T.late,'','late')}${numC(T.nr,'','nonreco')}</tr></tfoot>`:''}</table></div>`;
     const ord={bad:0,after:1,try:2,late:3,none:4,ok:5};
     const list=orderFilter().sort((a,b)=>(ord[a.v.k]-ord[b.v.k]) || String(a.time).localeCompare(String(b.time)));
-    h+=`<div class="pbx-h">📋 Orders (${list.length})${(fr&&!me)?` <small>RM: <b>${esc(fr)}</b> · <a href="#" style="color:var(--teal)" onclick="event.preventDefault();document.getElementById('pbxv-rm').value='';PBX.renderVerify()">show all</a></small>`:''} <small>★ = call the broker matched to this order</small></div>
+    h+=`<div class="pbx-h" id="pbxv-listh">📋 Orders (${list.length})${filtHtml(fr,me)} <small>★ = call the broker matched to this order</small></div>
       <div class="pbx-box scroll" style="max-height:52vh"><table class="pbx-tbl"><thead><tr>
       <th>Result</th><th>Order time</th><th>Client</th><th>RM</th><th>Order</th><th>Order status</th><th>Broker check</th><th>PBX calls around the order</th></tr></thead><tbody>`+
       (list.length ? list.map(r=>{ const vi=OI[r.v.k];
@@ -1465,7 +1496,7 @@ window.PBX = (function(){
   if(!hookViewClient()){ const t=setInterval(()=>{ if(hookViewClient()) clearInterval(t); },500); setTimeout(()=>clearInterval(t),20000); }
 
   return {open,handleFile,doImport,setAgent,exportUnmatched,loadHistory,
-          openVerify,runVerify,renderVerify,exportVerify,setTab,handleOrderFile,
+          openVerify,runVerify,renderVerify,exportVerify,setTab,handleOrderFile,pick,
           _pick:()=>$('pbx-file').click(),
           _tab:t=>{ pvTab=t; pvAll=false; renderList(); },
           _all:()=>{ pvAll=true; renderList(); },
