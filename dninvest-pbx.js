@@ -140,7 +140,11 @@ window.PBX = (function(){
 .pbx-h small{font-weight:500;color:#64748b;font-size:.74rem}
 .pbx-box{border:1px solid #e5eaf2;border-radius:10px;overflow:auto}
 .pbx-tbl{width:100%;border-collapse:collapse;font-size:.79rem}
-.pbx-tbl th{background:#f1f5f9;color:#334155;font-weight:700;text-align:left;padding:8px 10px;white-space:nowrap}
+.pbx-tbl th{background:#f1f5f9;color:#334155;font-weight:700;text-align:left;padding:8px 9px;white-space:normal;line-height:1.25;vertical-align:bottom}
+.pbx-tbl th.num{text-align:right}
+/* CRM ka global "tbody td{max-width:180px;nowrap;ellipsis}" PBX tables pe na lage — poora text dikhe */
+.pbx-tbl tbody td,.pbx-tbl tfoot td{max-width:none;overflow:visible;text-overflow:clip;white-space:normal;text-transform:none}
+.pbx-tbl td.num{white-space:nowrap}
 .pbx-box.scroll .pbx-tbl thead th{position:sticky;top:0;z-index:1}
 .pbx-tbl tfoot td{background:#eef2f7;font-weight:800;color:var(--navy);border-top:2px solid #cbd5e1;padding:8px 10px}
 .pbx-clk{cursor:pointer}
