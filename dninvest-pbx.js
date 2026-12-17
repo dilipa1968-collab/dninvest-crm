@@ -906,7 +906,104 @@ window.PBX = (function(){
   const istTime = ts => { try{ const d=new Date(ts); if(isNaN(d)) return ''; return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }catch(e){ return ''; } };
   const istDate = ts => { try{ const d=new Date(ts); if(isNaN(d)) return ''; return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }catch(e){ return ''; } };
 
-  // → {k:'ok'|'try'|'bad'|'late'|'none', calls:[], cov, logT}
+  /* ── 👪 FAMILY (17-Dec-2026) ───────────────────────────────────────────
+     RM ne family ke kisi aur member (pati / patni / beta …) se baat ki aur
+     log doosre member ke account me kiya → pehle "❌ No call in PBX" aata tha.
+     Ab do tarah se family maani jaati hai:
+       1) Apne aap: Equity clients jinka mobile / alternate number / email
+          same hai (par agar wo number/email 4 se zyada clients me hai — jaise
+          office ka number — to nahi).
+       2) Haath se: ❌ line par "👪 Talked to family?" → us din ki wo PBX call
+          chuno (ya family member ka mobile likho). Link save hota hai
+          crm_data/pbx_family me — aaj aur aage hamesha gina jaata hai.
+     Family member se connected call = "👪 Verified via family" (alag status,
+     seedha ✅ me mix nahi, taaki Admin alag se dekh sake).            */
+  let famLinks=[], famLoaded=false, famP=null, famIdx=null, famIdxAt=0;
+  async function loadFamily(force){
+    if(famLoaded && !force) return famLinks;
+    if(famP) return famP;
+    famP=(async()=>{
+      try{
+        if(!famLoaded){ const st=await idbGet('pbx_family'); if(st && Array.isArray(st.links)){ famLinks=st.links; famLoaded=true; famIdx=null; } }
+        const net=(async()=>{
+          await window.waitForFdb(8000);
+          if(!window.fdb) return;
+          const d=await fdb.collection('crm_data').doc('pbx_family').get();
+          const links=(d.exists && d.data() && d.data().data && Array.isArray(d.data().data.links)) ? d.data().data.links : [];
+          const changed=JSON.stringify(links)!==JSON.stringify(famLinks);
+          famLinks=links; famLoaded=true; famIdx=null; idbSet('pbx_family',{links});
+          if(changed) onArchUpdate();
+        })();
+        if(!famLoaded || force) await net; else net.catch(e=>console.log('pbx family bg err',e));
+      }catch(e){ console.log('pbx family load err',e); }
+      finally{ famP=null; }
+      return famLinks;
+    })();
+    return famP;
+  }
+  // client id → {ids:Set, nums:Set, why:{id|num: text}}
+  function famIndex(){
+    if(famIdx && Date.now()-famIdxAt<5000) return famIdx;
+    const eq=eqById(), parent={};
+    const find=x=>{ while(parent[x]!==undefined && parent[x]!==x){ parent[x]=parent[parent[x]]!==undefined?parent[parent[x]]:parent[x]; x=parent[x]; } return x; };
+    const uni=(a,b)=>{ if(parent[a]===undefined) parent[a]=a; if(parent[b]===undefined) parent[b]=b; const ra=find(a), rb=find(b); if(ra!==rb) parent[ra]=rb; };
+    const why={};
+    // 1) apne aap: same mobile / alt / email (max 4 clients)
+    const bucket={};
+    Object.values(eq).forEach(c=>{
+      [mob10(c.mobile), mob10(c.alt_mobile)].forEach(m=>{ if(m) (bucket['m'+m]=bucket['m'+m]||new Set()).add(c.id); });
+      const em=String(c.email||'').trim().toLowerCase(); if(/@/.test(em)) (bucket['e'+em]=bucket['e'+em]||new Set()).add(c.id);
+    });
+    Object.entries(bucket).forEach(([k,set])=>{
+      if(set.size<2 || set.size>4) return;
+      const ids=[...set]; ids.slice(1).forEach(id=>{ uni(ids[0],id); why[ids[0]+'~'+id]=why[id+'~'+ids[0]]=(k[0]==='m'?'same mobile':'same email'); });
+    });
+    // 2) haath se jode gaye links
+    const nums={};   // group-root → Set(num) — baad me root se jodo
+    famLinks.forEach(l=>{
+      if(!l || !l.a) return;
+      if(l.b){ uni(l.a,l.b); why[l.a+'~'+l.b]=why[l.b+'~'+l.a]='linked by '+(l.by||'?'); }
+      else if(l.num){ if(parent[l.a]===undefined) parent[l.a]=l.a; (nums[l.a]=nums[l.a]||[]).push(l.num); why[l.a+'~#'+l.num]='linked by '+(l.by||'?'); }
+    });
+    const groups={};
+    Object.keys(parent).forEach(id=>{ const r=find(id); (groups[r]=groups[r]||{ids:new Set(),nums:new Set()}).ids.add(id); });
+    Object.entries(nums).forEach(([id,arr])=>{ const g=groups[find(id)]; arr.forEach(n=>g.nums.add(n)); });
+    const byId={};
+    Object.values(groups).forEach(g=>g.ids.forEach(id=>byId[id]=g));
+    famIdx={byId, why}; famIdxAt=Date.now();
+    return famIdx;
+  }
+  // family members ki connected calls (us din, optional time limit tak); har call pe _via = kisse baat hui
+  function famCalls(idx, c, date, maxSec){
+    if(!c || !c.id) return [];
+    const fi=famIndex(), g=fi.byId[c.id]; if(!g) return [];
+    const eq=eqById(), out={};
+    const add=(e,via)=>{ if(isSys(e) || !isConS(e.status)) return; if(maxSec!=null && toSec(e.time)>maxSec) return; if(!out[e.id]) out[e.id]={...e, _via:via}; };
+    g.ids.forEach(id=>{ if(id===c.id) return; const m=eq[id]; if(!m) return; lookupCalls(idx,'equity',m,date).forEach(e=>add(e, m.name||m.code||'family')); });
+    g.nums.forEach(n=>{ (idx.byMob[n+'|'+date]||[]).forEach(e=>add(e, n)); });
+    return Object.values(out).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
+  }
+  function famWhy(cid, e){
+    const fi=famIndex(); const keys=(e.client_keys||[]).filter(k=>k.startsWith('equity|')).map(k=>k.slice(7));
+    for(const k of keys){ const w=fi.why[cid+'~'+k]; if(w) return w; }
+    if(e.mobile && fi.why[cid+'~#'+e.mobile]) return fi.why[cid+'~#'+e.mobile];
+    return 'family';
+  }
+  async function saveFamily(mutate){
+    await window.waitForFdb(8000);
+    if(!window.fdb) throw new Error('Could not connect to the server — please check the internet');
+    const ref=fdb.collection('crm_data').doc('pbx_family');
+    let links=[];
+    await fdb.runTransaction(async tx=>{
+      const d=await tx.get(ref);
+      links=(d.exists && d.data() && d.data().data && Array.isArray(d.data().data.links)) ? d.data().data.links.slice() : [];
+      links=mutate(links);
+      tx.set(ref, {data:DB._clean({links}), updated:new Date().toISOString()});
+    });
+    famLinks=links; famLoaded=true; famIdx=null; idbSet('pbx_family',{links});
+  }
+
+  // → {k:'ok'|'fam'|'try'|'bad'|'late'|'none', calls:[], cov, logT}
   function verify(seg, c, date, logTs){
     date=String(date||'').slice(0,10);
     if(!date) return {k:'none',calls:[]};
@@ -914,6 +1011,7 @@ window.PBX = (function(){
     const cov=idx.cov[date]; if(!cov) return {k:'none',calls:[]};
     const calls=lookupCalls(idx,seg,c,date);
     if(calls.some(e=>/connected/i.test(e.status)&&!/not connected/i.test(e.status))) return {k:'ok',calls,cov};
+    if(seg==='equity'){ const fc=famCalls(idx,c,date); if(fc.length) return {k:'fam',calls:fc.concat(calls),cov}; }
     if(calls.length) return {k:'try',calls,cov};
     const logT = (logTs && istDate(logTs)===date) ? istTime(logTs) : '';
     if(logT){ if(logT>cov.to && cov.to<FULL_DAY_AFTER) return {k:'late',calls,cov,logT}; return {k:'bad',calls,cov,logT}; }
@@ -923,12 +1021,14 @@ window.PBX = (function(){
   const VI = {
     ok:  {ic:'✅', col:'#0f7a45', bg:'#ecfdf5', chip:'#d1fae5', lbl:'Verified — call found',  xl:{bg:'FFC6EFCE',font:'FF006100'}},
     try: {ic:'🟠', col:'#b45309', bg:'#fffbeb', chip:'#fef3c7', lbl:'Only a missed / failed attempt', xl:{bg:'FFFFEB9C',font:'FF9C6500'}},
+    fam: {ic:'👪', col:'#6d28d9', bg:'#f5f3ff', chip:'#ede9fe', lbl:'Verified via family member', xl:{bg:'FFE4DFEC',font:'FF5B21B6'}},
     bad: {ic:'❌', col:'#b91c1c', bg:'#fef2f2', chip:'#fee2e2', lbl:'No call in PBX',          xl:{bg:'FFFFC7CE',font:'FF9C0006'}},
     late:{ic:'❔', col:'#64748b', bg:'#f8fafc', chip:'#f1f5f9', lbl:'Cannot verify yet',       xl:null},
     none:{ic:'',   col:'#94a3b8', bg:'#ffffff', lbl:'No PBX file for this day', xl:null}
   };
   function verTip(v){
     const cv=v.cov?` (PBX file covers ${v.cov.from.slice(0,5)}–${v.cov.to.slice(0,5)})`:'';
+    if(v.k==='fam') return `Spoke to a family member${cv}\n`+v.calls.filter(e=>e._via).map(e=>`${(e.time||'').slice(0,5)} · ${agentName(e)} · with ${e._via} · ${e.dur||'—'}`).join('\n');
     if(v.k==='ok'||v.k==='try') return `${VI[v.k].lbl}${cv}\n`+v.calls.map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)} · ${e.dur||'—'} · ${e.status}`).join('\n');
     if(v.k==='bad') return `No PBX call with this client on this day${cv}${v.logT?`\nRM logged the call at ${v.logT.slice(0,5)}`:''}\nThe RM may have updated it by mistake (or called from a personal mobile).`;
     if(v.k==='late') return `Cannot verify yet${cv}${v.logT?`\nRM logged at ${v.logT.slice(0,5)} — the PBX file does not cover that time.`:'\nThe PBX file does not cover the full day.'}\nUpload the full-day file to check.`;
@@ -985,7 +1085,7 @@ window.PBX = (function(){
       decorateSoon(id,seg);
     });
     const t=today(); const prev=(()=>{ const d=new Date(t+'T00:00:00'); d.setDate(0); return d.getFullYear()+'-'+pad(d.getMonth()+1); })();
-    Promise.all([getMonth(t.slice(0,7)),getMonth(prev)]).then(()=>{ decorateSoon('eq-table','equity'); });
+    Promise.all([getMonth(t.slice(0,7)),getMonth(prev),loadFamily().catch(()=>[])]).then(()=>{ decorateSoon('eq-table','equity'); });
   }
   function refreshAfterImport(months){
     Object.keys(monthCache).forEach(k=>delete monthCache[k]);
@@ -1038,12 +1138,12 @@ window.PBX = (function(){
     $('pbxv-t-logs').classList.toggle('on',!o); $('pbxv-t-orders').classList.toggle('on',o);
     const k=$('pbxv-k');
     k.innerHTML = o
-      ? '<option value="">All results</option><option value="bad">❌ No call with client</option><option value="after">⏱️ Call only after order</option><option value="try">🟠 Only missed call before order</option><option value="ok">✅ Call before order</option><option value="late">❔ Cannot verify yet</option><option value="nonreco">⚠️ Broker: Non Reconciled</option>'
-      : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
+      ? '<option value="">All results</option><option value="bad">❌ No call with client</option><option value="after">⏱️ Call only after order</option><option value="try">🟠 Only missed call before order</option><option value="fam">👪 Call with family before order</option><option value="ok">✅ Call before order</option><option value="late">❔ Cannot verify yet</option><option value="nonreco">⚠️ Broker: Non Reconciled</option>'
+      : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="fam">👪 Verified via family</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
     $('pbxv-exec-w').style.display = o ? '' : 'none';
     $('pbxv-up').style.display = (o && canUse()) ? '' : 'none';
     $('pbxv-info').innerHTML = o ? ORD_INFO : LOG_INFO;
-    $('pbxv-legend').innerHTML = o ? legendHtml(OI,['ok','try','after','bad','late']) : legendHtml(VI,['ok','try','bad','late']);
+    $('pbxv-legend').innerHTML = o ? legendHtml(OI,['ok','fam','try','after','bad','late']) : legendHtml(VI,['ok','fam','try','bad','late']);
   }
   function setTab(t){ vTab=t; applyTab(); runVerify(); }
   async function openVerify(date){
@@ -1075,7 +1175,9 @@ window.PBX = (function(){
     try{
       const m=date.slice(0,7);
       const clP=loadArch('call_logs',m,onArchUpdate).catch(()=>[]);   // saath-saath mangao
+      const fmP=loadFamily().catch(()=>[]);
       const idx=await getMonth(m,true);
+      await fmP;
       // RM ke call logs: live + archive (dedupe by id)
       const byId={};
       // sirf Equity clients ke logs; Megha / Anjali (back office) ke logs bahar
@@ -1127,35 +1229,35 @@ window.PBX = (function(){
     const idx=idxFor(date), me=myRm();
     // RM summary (sab rows par, filter se pehle)
     const sum={};
-    vRows.forEach(r=>{ const s=sum[r.rm||'—']=sum[r.rm||'—']||{n:0,ok:0,try:0,bad:0,late:0,none:0}; s.n++; s[r.v.k]++; });
+    vRows.forEach(r=>{ const s=sum[r.rm||'—']=sum[r.rm||'—']||{n:0,ok:0,fam:0,try:0,bad:0,late:0,none:0}; s.n++; s[r.v.k]++; });
     // PBX me RM ki asli calls (agent→CRM naam)
     const pbxBy={};
     (idx?idx.entries:[]).filter(e=>e.date===date && !isSys(e)).forEach(e=>{ const k=agentName(e); if(isExcl(k) || (me && !sameRm(k,me))) return; const s=pbxBy[k]=pbxBy[k]||{t:0,c:0,talk:0}; s.t++; if(/connected/i.test(e.status)&&!/not connected/i.test(e.status)){ s.c++; s.talk+=e.dur_sec||0; } });
     const names=[...new Set([...Object.keys(sum),...Object.keys(pbxBy)])].filter(n=>!me||sameRm(n,me)).sort((a,b)=>(a==='—')-(b==='—')||a.localeCompare(b));
-    const T={n:0,ok:0,try:0,bad:0,late:0,t:0,c:0,talk:0};
-    names.forEach(n=>{ const s=sum[n]||{}, p=pbxBy[n]||{}; ['n','ok','try','bad','late'].forEach(k=>T[k]+=s[k]||0); T.t+=p.t||0; T.c+=p.c||0; T.talk+=p.talk||0; });
+    const T={n:0,ok:0,fam:0,try:0,bad:0,late:0,t:0,c:0,talk:0};
+    names.forEach(n=>{ const s=sum[n]||{}, p=pbxBy[n]||{}; ['n','ok','fam','try','bad','late'].forEach(k=>T[k]+=s[k]||0); T.t+=p.t||0; T.c+=p.c||0; T.talk+=p.talk||0; });
     let h=`<div class="pbx-stats" style="margin-top:4px">
-        ${stat(T.n,'Clients called (CRM)','#0f1f3d')}${stat(T.ok,'✅ Verified','#0f7a45')}${stat(T.try,'🟠 Attempt only','#b45309')}${stat(T.bad,'❌ Not in PBX','#b91c1c')}${stat(T.late,'❔ Cannot verify','#64748b')}${stat(T.c,'📞 PBX connected calls','#0891b2')}
+        ${stat(T.n,'Clients called (CRM)','#0f1f3d')}${stat(T.ok,'✅ Verified','#0f7a45')}${stat(T.fam,'👪 Via family','#6d28d9')}${stat(T.try,'🟠 Attempt only','#b45309')}${stat(T.bad,'❌ Not in PBX','#b91c1c')}${stat(T.late,'❔ Cannot verify','#64748b')}${stat(T.c,'📞 PBX connected calls','#0891b2')}
       </div>
       <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your Equity clients only':'Equity clients only, grouped by the client’s RM · Megha and Anjali (back office) are not counted · Click a row to see only that RM'}</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
-      <th>RM</th><th class="num">Clients called (CRM)</th><th class="num">✅ Verified</th><th class="num">🟠 Attempt only</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
-      (names.length? names.map(n=>{ const s=sum[n]||{n:0,ok:0,try:0,bad:0,late:0}; const p=pbxBy[n]||{t:0,c:0,talk:0};
+      <th>RM</th><th class="num">Clients called (CRM)</th><th class="num">✅ Verified</th><th class="num">👪 Via family</th><th class="num">🟠 Attempt only</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
+      (names.length? names.map(n=>{ const s=sum[n]||{n:0,ok:0,fam:0,try:0,bad:0,late:0}; const p=pbxBy[n]||{t:0,c:0,talk:0};
         const pct=s.n? Math.round(100*s.bad/s.n):0;
         const trOpen = me ? '<tr>' : `<tr style="cursor:pointer;${fr===n?'background:#eef6ff':''}" onclick="document.getElementById('pbxv-rm').value='${esc(n).replace(/'/g,"\\'")}';PBX.renderVerify()">`;
         return `${trOpen}
-          <td><b>${esc(n)}</b></td><td class="num">${s.n}</td><td class="num" style="color:#0f7a45;font-weight:700">${s.ok}</td><td class="num" style="color:#b45309">${s.try}</td>
+          <td><b>${esc(n)}</b></td><td class="num">${s.n}</td><td class="num" style="color:#0f7a45;font-weight:700">${s.ok}</td><td class="num" style="color:#6d28d9;font-weight:700">${s.fam||0}</td><td class="num" style="color:#b45309">${s.try}</td>
           <td class="num" style="${s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':''}">${s.bad}${s.bad?` <small>(${pct}%)</small>`:''}</td><td class="num" style="color:#64748b">${s.late}</td>
           <td class="num">${nf(p.t)} / ${nf(p.c)}</td><td class="num">${fmtDur(p.talk)}</td></tr>`; }).join('')
-      : '<tr><td colspan="8" class="pbx-empty">No data for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td><td class="num">${nf(T.n)}</td><td class="num">${nf(T.ok)}</td><td class="num">${nf(T.try)}</td><td class="num">${nf(T.bad)}${T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:''}</td><td class="num">${nf(T.late)}</td><td class="num">${nf(T.t)} / ${nf(T.c)}</td><td class="num">${fmtDur(T.talk)}</td></tr></tfoot>`:''}</table></div>`;
+      : '<tr><td colspan="9" class="pbx-empty">No data for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td><td class="num">${nf(T.n)}</td><td class="num">${nf(T.ok)}</td><td class="num">${nf(T.fam)}</td><td class="num">${nf(T.try)}</td><td class="num">${nf(T.bad)}${T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:''}</td><td class="num">${nf(T.late)}</td><td class="num">${nf(T.t)} / ${nf(T.c)}</td><td class="num">${fmtDur(T.talk)}</td></tr></tfoot>`:''}</table></div>`;
     const list=vRows.filter(r=>(!fr||r.rm===fr)&&(!fk||r.v.k===fk))
-      .sort((a,b)=>({bad:0,try:1,late:2,ok:3,none:4}[a.v.k]-{bad:0,try:1,late:2,ok:3,none:4}[b.v.k]) || String(a.rm).localeCompare(String(b.rm)));
+      .sort((a,b)=>({bad:0,try:1,late:2,fam:3,ok:4,none:5}[a.v.k]-{bad:0,try:1,late:2,fam:3,ok:4,none:5}[b.v.k]) || String(a.rm).localeCompare(String(b.rm)));
     h+=`<div class="pbx-h">📋 Clients (${list.length})${(fr&&!me)?` <small>RM: <b>${esc(fr)}</b> · <a href="#" style="color:var(--teal)" onclick="event.preventDefault();document.getElementById('pbxv-rm').value='';PBX.renderVerify()">show all</a></small>`:''}</div>
       <div class="pbx-box scroll" style="max-height:48vh"><table class="pbx-tbl"><thead><tr>
       <th>Result</th><th>Client</th><th>Code / Mobile</th><th>RM</th><th>Logged by</th><th>Log time</th><th>RM note</th><th>PBX calls that day</th></tr></thead><tbody>`+
       (list.length? list.map(r=>{ const vi=VI[r.v.k];
         return `<tr style="background:${vi.bg}">
-          <td style="white-space:nowrap;color:${vi.col};font-weight:700" title="${esc(verTip(r.v))}">${vi.ic||'—'} ${vi.lbl}</td>
+          <td style="white-space:nowrap;color:${vi.col};font-weight:700" title="${esc(verTip(r.v))}">${vi.ic||'—'} ${vi.lbl}${famCell('logs', r.seg==='equity'?r.id:'', r.id, r.v)}</td>
           <td><a href="#" onclick="event.preventDefault();${r.seg==='lead'?`viewLeadCalls('${r.id}')`:`viewClient('${r.id}','${r.seg}')`}" style="color:var(--navy);font-weight:700">${esc(r.name)}</a><span class="pbx-tag">${r.seg==='equity'?'EQ':r.seg==='mf'?'MF':'Lead'}</span></td>
           <td>${esc(r.code||'')}${r.code&&r.mobile?'<br>':''}<small>${esc(r.mobile||'')}</small></td>
           <td><b>${esc(r.rm||'—')}</b></td>
@@ -1166,7 +1268,7 @@ window.PBX = (function(){
       : '<tr><td colspan="8" class="pbx-empty">No records</td></tr>')+`</tbody></table></div>`;
     body.innerHTML=h;
   }
-  function callLine(e,extra){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span></span>`; }
+  function callLine(e,extra){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span>${e._via?` · <b style="color:#6d28d9">👪 ${esc(e._via)}</b>`:''}</span>`; }
   function callList(calls,max){
     max=max||4; if(!calls||!calls.length) return '—';
     const shown=calls.slice(0,max), more=calls.length-shown.length;
@@ -1203,8 +1305,9 @@ window.PBX = (function(){
   let oRows=[];
   const OI = {
     ok:   {ic:'✅', col:'#0f7a45', bg:'#ecfdf5', chip:'#d1fae5', lbl:'Call before order',            xl:{bg:'FFC6EFCE',font:'FF006100'}},
+    fam:  {ic:'👪', col:'#6d28d9', bg:'#f5f3ff', chip:'#ede9fe', lbl:'Call with family before order', xl:{bg:'FFE4DFEC',font:'FF5B21B6'}},
     try:  {ic:'🟠', col:'#b45309', bg:'#fffbeb', chip:'#fef3c7', lbl:'Only missed call before order', xl:{bg:'FFFFEB9C',font:'FF9C6500'}},
-    after:{ic:'⏱️', col:'#6d28d9', bg:'#f5f3ff', chip:'#ede9fe', lbl:'Call only after order',        xl:{bg:'FFE4DFEC',font:'FF5B21B6'}},
+    after:{ic:'⏱️', col:'#0369a1', bg:'#f0f9ff', chip:'#e0f2fe', lbl:'Call only after order',        xl:{bg:'FFE4DFEC',font:'FF5B21B6'}},
     bad:  {ic:'❌', col:'#b91c1c', bg:'#fef2f2', chip:'#fee2e2', lbl:'No call with client',          xl:{bg:'FFFFC7CE',font:'FF9C0006'}},
     late: {ic:'❔', col:'#64748b', bg:'#f8fafc', chip:'#f1f5f9', lbl:'Cannot verify yet',            xl:null},
     none: {ic:'',   col:'#94a3b8', bg:'#ffffff', chip:'#f8fafc', lbl:'No PBX file for this day',     xl:null}
@@ -1229,6 +1332,8 @@ window.PBX = (function(){
     const before=calls.filter(e=>toSec(e.time)<=ot+60);
     const conB=before.filter(isCon);
     if(conB.length){ out.k='ok'; out.gap=ot-toSec(conB[conB.length-1].time); return out; }
+    const fb = client ? famCalls(idx, client, o.date, ot+60) : [];      // family member se order se pehle baat
+    if(fb.length){ out.k='fam'; out.gap=ot-toSec(fb[fb.length-1].time); out.calls=calls.concat(fb).sort((a,b)=>String(a.time).localeCompare(String(b.time))); return out; }
     if(before.length){ out.k='try'; return out; }
     if(toSec(cov.from)>ot){ out.k='late'; return out; }        // PBX file order ke baad se shuru
     if(calls.length){ out.k='after'; out.gap=toSec(calls[0].time)-ot; return out; }
@@ -1302,7 +1407,7 @@ window.PBX = (function(){
     if(quiet!==true) body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading orders and PBX calls…</div>';
     try{
       const m=date.slice(0,7);
-      const [idx, list] = await Promise.all([getMonth(m,true), loadArch(OKEY,m,onArchUpdate,{fresh:!!fresh})]);
+      const [idx, list] = await Promise.all([getMonth(m,true), loadArch(OKEY,m,onArchUpdate,{fresh:!!fresh}), loadFamily().catch(()=>[])]);
       if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
       const byCode={}; (DB.get('eq_clients')||[]).forEach(c=>{ if(c.code) byCode[normCode(c.code)]=c; });
       const dayList=mergeOrders((list||[]).filter(o=>o.date===date));   // purana double ho to bhi ek hi baar gino
@@ -1346,33 +1451,33 @@ window.PBX = (function(){
     const ex=$('pbxv-exec').checked;
     const base=oRows.filter(r=>!ex||isExec(r));
     const sum={};
-    base.forEach(r=>{ const s=sum[r.rm]=sum[r.rm]||{n:0,ok:0,try:0,after:0,bad:0,late:0,none:0,nr:0,cl:new Set()}; s.n++; s[r.v.k]++; if(isNonReco(r)) s.nr++; s.cl.add(r.code); });
+    base.forEach(r=>{ const s=sum[r.rm]=sum[r.rm]||{n:0,ok:0,fam:0,try:0,after:0,bad:0,late:0,none:0,nr:0,cl:new Set()}; s.n++; s[r.v.k]++; if(isNonReco(r)) s.nr++; s.cl.add(r.code); });
     const names=Object.keys(sum).sort((a,b)=>(a==='—')-(b==='—')||a.localeCompare(b));
-    const T={n:0,ok:0,try:0,after:0,bad:0,late:0,nr:0,cl:new Set()};
-    names.forEach(n=>{ const s=sum[n]; ['n','ok','try','after','bad','nr'].forEach(k=>T[k]+=s[k]); T.late+=s.late+s.none; s.cl.forEach(c=>T.cl.add(c)); });
+    const T={n:0,ok:0,fam:0,try:0,after:0,bad:0,late:0,nr:0,cl:new Set()};
+    names.forEach(n=>{ const s=sum[n]; ['n','ok','fam','try','after','bad','nr'].forEach(k=>T[k]+=s[k]); T.late+=s.late+s.none; s.cl.forEach(c=>T.cl.add(c)); });
     const tot=base.length, okN=base.filter(r=>r.v.k==='ok').length, badN=base.filter(r=>r.v.k==='bad').length, aftN=base.filter(r=>r.v.k==='after').length, nrN=base.filter(isNonReco).length;
     let h=`<div class="pbx-stats" style="margin-top:4px">
-        ${stat(tot,'Orders','#0f1f3d')}${stat(okN,'✅ Call before order','#0f7a45')}${stat(aftN,'⏱️ Call only after','#6d28d9')}${stat(badN,'❌ No call with client','#b91c1c')}${stat(nrN,'⚠️ Broker: Non Reconciled','#c2600a')}
+        ${stat(tot,'Orders','#0f1f3d')}${stat(okN,'✅ Call before order','#0f7a45')}${stat(base.filter(r=>r.v.k==='fam').length,'👪 Family call before','#6d28d9')}${stat(aftN,'⏱️ Call only after','#6d28d9')}${stat(badN,'❌ No call with client','#b91c1c')}${stat(nrN,'⚠️ Broker: Non Reconciled','#c2600a')}
       </div>
       <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your clients’ orders only':'Grouped by the client’s RM · Click a row to see only that RM'}</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
-      <th>RM</th><th class="num">Orders</th><th class="num">Clients</th><th class="num">✅ Call before</th><th class="num">🟠 Missed only</th><th class="num">⏱️ Call after</th><th class="num">❌ No call</th><th class="num">❔ Cannot verify</th><th class="num">⚠️ Broker non-reco</th></tr></thead><tbody>`+
+      <th>RM</th><th class="num">Orders</th><th class="num">Clients</th><th class="num">✅ Call before</th><th class="num">👪 Family before</th><th class="num">🟠 Missed only</th><th class="num">⏱️ Call after</th><th class="num">❌ No call</th><th class="num">❔ Cannot verify</th><th class="num">⚠️ Broker non-reco</th></tr></thead><tbody>`+
       (names.length ? names.map(n=>{ const s=sum[n]; const pct=s.n?Math.round(100*s.bad/s.n):0;
         const trOpen = me ? '<tr>' : `<tr style="cursor:pointer;${fr===n?'background:#eef6ff':''}" onclick="document.getElementById('pbxv-rm').value='${esc(n).replace(/'/g,"\\'")}';PBX.renderVerify()">`;
-        return `${trOpen}<td><b>${esc(n)}</b></td><td class="num">${s.n}</td><td class="num">${s.cl.size}</td><td class="num" style="color:#0f7a45;font-weight:700">${s.ok}</td><td class="num" style="color:#b45309">${s.try}</td>
-          <td class="num" style="color:#6d28d9">${s.after}</td><td class="num" style="${s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':''}">${s.bad}${s.bad?` <small>(${pct}%)</small>`:''}</td>
+        return `${trOpen}<td><b>${esc(n)}</b></td><td class="num">${s.n}</td><td class="num">${s.cl.size}</td><td class="num" style="color:#0f7a45;font-weight:700">${s.ok}</td><td class="num" style="color:#6d28d9;font-weight:700">${s.fam}</td><td class="num" style="color:#b45309">${s.try}</td>
+          <td class="num" style="color:#0369a1">${s.after}</td><td class="num" style="${s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':''}">${s.bad}${s.bad?` <small>(${pct}%)</small>`:''}</td>
           <td class="num" style="color:#64748b">${s.late+s.none}</td><td class="num" style="${s.nr?'color:#c2600a;font-weight:700':''}">${s.nr}</td></tr>`; }).join('')
-      : '<tr><td colspan="9" class="pbx-empty">No orders for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td><td class="num">${nf(T.n)}</td><td class="num">${nf(T.cl.size)}</td><td class="num">${nf(T.ok)}</td><td class="num">${nf(T.try)}</td><td class="num">${nf(T.after)}</td><td class="num">${nf(T.bad)}${T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:''}</td><td class="num">${nf(T.late)}</td><td class="num">${nf(T.nr)}</td></tr></tfoot>`:''}</table></div>`;
-    const ord={bad:0,after:1,try:2,late:3,none:4,ok:5};
+      : '<tr><td colspan="10" class="pbx-empty">No orders for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td><td class="num">${nf(T.n)}</td><td class="num">${nf(T.cl.size)}</td><td class="num">${nf(T.ok)}</td><td class="num">${nf(T.fam)}</td><td class="num">${nf(T.try)}</td><td class="num">${nf(T.after)}</td><td class="num">${nf(T.bad)}${T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:''}</td><td class="num">${nf(T.late)}</td><td class="num">${nf(T.nr)}</td></tr></tfoot>`:''}</table></div>`;
+    const ord={bad:0,after:1,try:2,late:3,none:4,fam:5,ok:6};
     const list=orderFilter().sort((a,b)=>(ord[a.v.k]-ord[b.v.k]) || String(a.time).localeCompare(String(b.time)));
     h+=`<div class="pbx-h">📋 Orders (${list.length})${(fr&&!me)?` <small>RM: <b>${esc(fr)}</b> · <a href="#" style="color:var(--teal)" onclick="event.preventDefault();document.getElementById('pbxv-rm').value='';PBX.renderVerify()">show all</a></small>`:''} <small>★ = call the broker matched to this order</small></div>
       <div class="pbx-box scroll" style="max-height:52vh"><table class="pbx-tbl"><thead><tr>
       <th>Result</th><th>Order time</th><th>Client</th><th>RM</th><th>Order</th><th>Order status</th><th>Broker check</th><th>PBX calls around the order</th></tr></thead><tbody>`+
       (list.length ? list.map(r=>{ const vi=OI[r.v.k];
-        const gap = r.v.k==='ok' ? (r.v.gap>0?`${gapTxt(r.v.gap)} before`:'at order time') : r.v.k==='after' ? `${gapTxt(r.v.gap)} after` : '';
+        const gap = (r.v.k==='ok'||r.v.k==='fam') ? (r.v.gap>0?`${gapTxt(r.v.gap)} before`:'at order time') : r.v.k==='after' ? `${gapTxt(r.v.gap)} after` : '';
         const nr=isNonReco(r), mobNo=/^no$/i.test(r.reg_mob);
         return `<tr style="background:${vi.bg}">
-          <td style="white-space:nowrap;color:${vi.col};font-weight:700">${vi.ic||'—'} ${vi.lbl}${gap?`<br><small style="font-weight:600;color:#64748b">${gap}</small>`:''}</td>
+          <td style="white-space:nowrap;color:${vi.col};font-weight:700">${vi.ic||'—'} ${vi.lbl}${gap?`<br><small style="font-weight:600;color:#64748b">${gap}</small>`:''}${famCell('orders', r.cid, r.id, r.v)}</td>
           <td style="white-space:nowrap">${esc((r.time||'').slice(0,5))}</td>
           <td>${r.cid?`<a href="#" onclick="event.preventDefault();viewClient('${r.cid}','equity')" style="color:var(--navy);font-weight:700">${esc(r.name)}</a>`:'<i style="color:#64748b">Not in CRM</i>'}<br><small style="color:#64748b">${esc(r.code)}${r.mobile?' · '+esc(r.mobile):''}</small></td>
           <td><b>${esc(r.rm)}</b></td>
@@ -1388,9 +1493,125 @@ window.PBX = (function(){
     const byLbl={}; Object.values(OI).forEach(v=>{ byLbl[v.lbl]=v.xl; });
     dnXlsx('Orders_vs_Calls_'+date+'.xlsx','Orders vs PBX Calls — '+fmtDate(date),
       [{header:'Result',width:28,color:v=>byLbl[v]||null},{header:'Gap',width:12},{header:'Order Time',width:10},{header:'Client',width:26},{header:'Code',width:11},{header:'RM',width:12},{header:'Buy/Sell',width:8},{header:'Script',width:22},{header:'Qty',width:8},{header:'Rate',width:10},{header:'Order Status',width:14},{header:'Exchange',width:11},{header:'Terminal',width:12},{header:'Broker Reco',width:16},{header:'Registered Mobile',width:10},{header:'Broker Call IDs',width:22},{header:'PBX Calls',width:55}],
-      list.map(r=>[OI[r.v.k].lbl, r.v.k==='ok'?(r.v.gap>0?gapTxt(r.v.gap)+' before':'at order time'):r.v.k==='after'?gapTxt(r.v.gap)+' after':'',
+      list.map(r=>[OI[r.v.k].lbl, (r.v.k==='ok'||r.v.k==='fam')?(r.v.gap>0?gapTxt(r.v.gap)+' before':'at order time'):r.v.k==='after'?gapTxt(r.v.gap)+' after':'',
         (r.time||'').slice(0,5), r.name||'Not in CRM', r.code, r.rm, r.side==='B'?'Buy':r.side==='S'?'Sell':r.side, r.script, r.qty, r.rate, r.status, r.exch, r.terminal, r.reco, r.reg_mob, (r.call_ids||[]).join(', '),
         (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${agentName(e)} ${e.dur||''} ${e.status}`).join(' | ')]));
+  }
+
+  /* ── 👪 Family link UI ─────────────────────────────────────────────────── */
+  const surKey = n => { const w=String(n||'').toUpperCase().replace(/[^A-Z ]/g,' ').trim().split(/\s+/); const l=w[w.length-1]||''; return l.length<3 ? '' : l[0]+l.slice(1).replace(/[AEIOUY]/g,''); };   // AGARWAL = AGRAWAL
+  const canUnlink = l => canUse() || sameRm(l.by, (cur()||{}).name);
+  // Result cell ke neeche: ❌/🟠/❔/⏱️ → "Talked to family?"; 👪 → kisse baat hui + unlink
+  function famCell(tab, cid, rowId, v){
+    if(!cid || !canSee()) return '';
+    if(v.k==='fam'){
+      const fc=(v.calls||[]).filter(e=>e._via);
+      const via=[...new Set(fc.map(e=>e._via))].join(', ');
+      const why=fc.length ? famWhy(cid, fc[0]) : '';
+      const ids=new Set(), nums=new Set();
+      fc.forEach(e=>{ (e.client_keys||[]).forEach(k=>{ if(k.startsWith('equity|')) ids.add(k.slice(7)); }); if(e.mobile) nums.add(e.mobile); });
+      const links=famLinks.filter(l=>(l.a===cid && (ids.has(l.b)||nums.has(l.num))) || (l.b===cid && ids.has(l.a)));
+      const un=links.filter(canUnlink).map(l=>`<button class="pbx-link" style="padding:0 4px;color:#b91c1c" title="Remove this family link" onclick="PBX.famUnlink('${esc(l.id)}')">✕ unlink</button>`).join('');
+      return `<br><small style="font-weight:600;color:#6d28d9;white-space:normal">with ${esc(via)} <span style="color:#64748b;font-weight:500">(${esc(why)})</span></small>${un}`;
+    }
+    if(['bad','try','late','after'].includes(v.k)) return `<br><button class="pbx-link" style="padding:2px 0" onclick="PBX.famPick('${tab}','${esc(rowId)}')">👪 Talked to family?</button>`;
+    return '';
+  }
+  let famCtx=null;
+  function ensureFamModal(){
+    if($('pbxFamModal')) return;
+    const d=document.createElement('div');
+    d.className='modal-overlay'; d.id='pbxFamModal'; d.style.zIndex='100000';
+    d.onclick=e=>{ if(e.target===d) closeModal('pbxFamModal'); };
+    d.innerHTML=`
+    <div class="modal" style="width:min(860px,95vw);max-width:95vw">
+      <div class="modal-hdr"><h3 id="pbxf-title">👪 Family call</h3><button class="modal-close" onclick="closeModal('pbxFamModal')">×</button></div>
+      <div class="modal-body">
+        <div class="pbx-note" style="background:#f5f3ff;border-color:#ddd6fe;color:#4c1d95">👪 <span>Pick the PBX call where the RM spoke to a <b>family member</b> about this account. From now on, calls with that person (or number) will also count for this client — today and in future. The result shows as <b>“👪 via family”</b>, separate from ✅.</span></div>
+        <div class="pbx-toolbar"><input id="pbxf-q" placeholder="🔍 Search name, number or RM…" style="flex:1;min-width:220px" oninput="PBX._famList()"></div>
+        <div class="pbx-box scroll" style="max-height:42vh" id="pbxf-list"></div>
+        <div class="pbx-h" style="margin-top:14px">📱 Or enter the family member’s mobile number</div>
+        <div class="pbx-toolbar"><input id="pbxf-num" placeholder="10-digit mobile" maxlength="14" style="width:200px"><button class="btn btn-teal" style="padding:6px 14px" onclick="PBX.famSaveNum()">Save number</button></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('pbxFamModal')">Cancel</button></div>
+    </div>`;
+    document.body.appendChild(d);
+  }
+  function famPick(tab, rowId){
+    const r = tab==='orders' ? oRows.find(x=>x.id===rowId) : vRows.find(x=>x.id===rowId && x.seg==='equity');
+    if(!r) return;
+    const cid = tab==='orders' ? r.cid : r.id, c=eqById()[cid];
+    if(!c){ toast('This client is not in Equity Clients','error'); return; }
+    const date=$('pbxv-date').value, idx=idxFor(date);
+    if(!idx || !idx.cov[date]){ toast('No PBX file for this day — upload the PBX calls first','error'); return; }
+    famCtx={tab, cid, c, date, rm:r.rm, maxSec: tab==='orders' ? toSec(r.time)+60 : null};
+    ensureFamModal();
+    $('pbxf-title').textContent=`👪 Family call — ${c.name||c.code}`;
+    $('pbxf-q').value=''; $('pbxf-num').value='';
+    $('pbxFamModal').classList.add('open');
+    famList();
+  }
+  function famList(){
+    if(!famCtx) return;
+    const {cid,c,date,rm,maxSec}=famCtx, idx=idxFor(date), eq=eqById();
+    const own=new Set(lookupCalls(idx,'equity',c,date).map(e=>e.id));
+    const sk=surKey(c.name), q=($('pbxf-q').value||'').trim().toLowerCase();
+    const rows=[];
+    idx.entries.forEach(e=>{
+      if(e.date!==date || isSys(e) || !isConS(e.status) || own.has(e.id)) return;
+      if(maxSec!=null && toSec(e.time)>maxSec) return;
+      const cl=(e.client_keys||[]).filter(k=>k.startsWith('equity|')).map(k=>eq[k.slice(7)]).filter(x=>x && x.id!==cid);
+      const ag=agentName(e);
+      const sameSur = sk && cl.some(x=>surKey(x.name)===sk);
+      const sameRmCall = sameRm(ag,rm) || cl.some(x=>sameRm(x.rm,rm));
+      const txt=(cl.map(x=>x.name+' '+x.code).join(' ')+' '+(e.number||'')+' '+ag).toLowerCase();
+      if(q && !txt.includes(q)) return;
+      rows.push({e, cl, ag, score:(sameSur?2:0)+(sameRmCall?1:0), sameSur});
+    });
+    rows.sort((a,b)=>b.score-a.score || String(a.e.time).localeCompare(String(b.e.time)));
+    const shown=rows.slice(0,150);
+    $('pbxf-list').innerHTML = shown.length ? `<table class="pbx-tbl"><thead><tr><th>Time</th><th>RM / line</th><th>Spoke to</th><th>Duration</th><th></th></tr></thead><tbody>`+
+      shown.map(x=>`<tr${x.sameSur?' style="background:#faf5ff"':''}><td style="white-space:nowrap">${esc((x.e.time||'').slice(0,5))} ${x.e.dir==='Incoming'?'⬇️':'⬆️'}</td><td>${esc(x.ag)}</td>
+        <td>${x.cl.length ? x.cl.map(k=>`<b>${esc(k.name)}</b> <small style="color:#64748b">${esc(k.code||'')} · ${esc(k.rm||'')}</small>`).join('<br>') : `<i style="color:#64748b">Not in CRM</i>`}<br><small style="color:#64748b">${esc(x.e.number||'')}</small>${x.sameSur?' <span class="pbx-tag" style="background:#ede9fe;color:#6d28d9">⭐ same surname</span>':''}</td>
+        <td style="white-space:nowrap">${esc(x.e.dur||'')}</td><td><button class="btn btn-teal" style="padding:4px 12px;font-size:.76rem" onclick="PBX.famSave('${esc(x.e.id)}')">This is family</button></td></tr>`).join('')+`</tbody></table>`
+      + (rows.length>shown.length?`<div class="pbx-more">Showing 150 of ${nf(rows.length)} — use search to narrow down</div>`:'')
+      : `<div class="pbx-empty">No connected PBX calls ${maxSec!=null?'before this order ':''}on this day${q?' match your search':''}.</div>`;
+  }
+  async function famAdd(newLinks, label){
+    try{
+      const u=cur(), now=new Date().toISOString();
+      newLinks.forEach((l,i)=>{ l.id='fl'+Date.now().toString(36)+i; l.by=u?u.name:''; l.at=now; l.date=famCtx.date; });
+      await saveFamily(links=>{
+        const has=l=>links.some(x=>(x.a===l.a && x.b===l.b && l.b) || (x.a===l.b && x.b===l.a && l.b) || (x.a===l.a && x.num===l.num && l.num));
+        return links.concat(newLinks.filter(l=>!has(l)));
+      });
+      closeModal('pbxFamModal');
+      toast(`👪 Family link saved — ${label}`,'success');
+      runVerify(true);
+      decorateSoon('eq-table','equity');
+    }catch(e){ toast('Could not save: '+(e.message||e),'error'); }
+  }
+  function famSave(eid){
+    if(!famCtx) return;
+    const e=idxFor(famCtx.date).entries.find(x=>x.id===eid); if(!e) return;
+    const ids=(e.client_keys||[]).filter(k=>k.startsWith('equity|')).map(k=>k.slice(7)).filter(id=>id!==famCtx.cid);
+    const eq=eqById();
+    if(ids.length) famAdd(ids.map(id=>({a:famCtx.cid, b:id})), `${famCtx.c.name} ↔ ${ids.map(id=>(eq[id]||{}).name||id).join(', ')}`);
+    else if(e.mobile) famAdd([{a:famCtx.cid, num:e.mobile}], `${famCtx.c.name} ↔ ${e.mobile}`);
+    else toast('This call has no client or mobile number to link','error');
+  }
+  function famSaveNum(){
+    if(!famCtx) return;
+    const n=mob10($('pbxf-num').value);
+    if(!n){ toast('Please enter a valid 10-digit mobile number','error'); return; }
+    famAdd([{a:famCtx.cid, num:n}], `${famCtx.c.name} ↔ ${n}`);
+  }
+  async function famUnlink(id){
+    const l=famLinks.find(x=>x.id===id); if(!l) return;
+    if(!canUnlink(l)){ toast('Only Admin or the person who linked it can remove this','error'); return; }
+    if(!confirm('Remove this family link? Calls with that family member will no longer count for this client.')) return;
+    try{ await saveFamily(links=>links.filter(x=>x.id!==id)); toast('Family link removed','success'); runVerify(true); decorateSoon('eq-table','equity'); }
+    catch(e){ toast('Could not remove: '+(e.message||e),'error'); }
   }
 
   // viewClient (dninvest-app-1.js) ko wrap karke PBX section jodte hain —
@@ -1419,6 +1640,7 @@ window.PBX = (function(){
 
   return {open,handleFile,doImport,setAgent,exportUnmatched,loadHistory,
           openVerify,runVerify,renderVerify,exportVerify,setTab,handleOrderFile,
+          famPick,famSave,famSaveNum,famUnlink,_famList:famList,
           _pick:()=>$('pbx-file').click(),
           _tab:t=>{ pvTab=t; pvAll=false; renderList(); },
           _all:()=>{ pvAll=true; renderList(); },
