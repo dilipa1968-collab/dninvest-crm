@@ -7141,9 +7141,56 @@ function rmFieldHtml(seg, c, label){
   return `<div class="form-field"><label>${label}</label><select id="f_rm"><option value="">Select RM</option>${opts}</select></div>`;
 }
 
+// 👪 17-Dec-2026: "Spoke to a family member" — sirf Equity call log.
+// RM ne client ki jagah family member (pati / patni / beta …) se baat ki to
+// call log me fam_id (wo bhi hamara Equity client ho) ya fam_mobile save hota
+// hai. PBX Call Verification (dninvest-pbx.js) us member ki PBX call bhi
+// dhoondhta hai → "👪 Verified via family member".
+function famSpokeHtml(prefix){
+  ensureFamDatalist();
+  return `<div class="form-row full"><div class="form-field">
+    <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="${prefix}_fam_chk" style="width:auto;margin:0"
+      onchange="document.getElementById('${prefix}_fam_box').style.display=this.checked?'':'none';if(this.checked)document.getElementById('${prefix}_fam').focus()">
+      👪 Spoke to a family member (not this client)</label>
+    <div id="${prefix}_fam_box" style="display:none;margin-top:6px">
+      <input id="${prefix}_fam" list="famClientList" autocomplete="off" placeholder="Family member — type name, client code or mobile number">
+      <div style="font-size:.72rem;color:var(--gray);margin-top:3px">Pick from the list if they are our client, or type their 10-digit mobile number. This is used to verify the call in the PBX.</div>
+    </div></div></div>`;
+}
+let _famDlCount=-1;
+function ensureFamDatalist(){
+  const eq=DB.get('eq_clients')||[];
+  let dl=document.getElementById('famClientList');
+  if(dl && _famDlCount===eq.length) return;
+  if(!dl){ dl=document.createElement('datalist'); dl.id='famClientList'; document.body.appendChild(dl); }
+  const e=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  dl.innerHTML=eq.filter(c=>c.name).map(c=>`<option value="${e(c.name)} · ${e(c.code||'')} · ${e(c.mobile||'')}">`).join('');
+  _famDlCount=eq.length;
+}
+// → {} (tick nahi) | {fam_id,fam_name,fam_mobile} | {fam_mobile} | {err}
+function readFamSpoke(prefix, selfId){
+  const chk=document.getElementById(prefix+'_fam_chk');
+  if(!chk || !chk.checked) return {};
+  const v=(document.getElementById(prefix+'_fam').value||'').trim();
+  if(!v) return {err:'Please enter the family member (name, client code or mobile number)'};
+  const eq=DB.get('eq_clients')||[];
+  const parts=v.split(' · ');
+  let c=null;
+  if(parts.length>=2) c=eq.find(x=>String(x.code||'').trim()===parts[1].trim() && String(x.name||'').trim()===parts[0].trim());
+  if(!c) c=eq.find(x=>x.code && String(x.code).trim().toUpperCase()===v.toUpperCase());
+  if(!c){ const byName=eq.filter(x=>String(x.name||'').trim().toUpperCase()===v.toUpperCase()); if(byName.length===1) c=byName[0]; }
+  const digits=v.replace(/\D/g,'');
+  if(c){
+    if(c.id===selfId) return {err:'This is the same client — please choose the family member'};
+    return {fam_id:c.id, fam_name:c.name||'', fam_mobile:String(c.mobile||'').replace(/\D/g,'').slice(-10)};
+  }
+  if(digits.length>=10 && !/[a-z]/i.test(v)) return {fam_mobile:digits.slice(-10), fam_name:''};
+  return {err:'Family member not found — pick a name from the list, or type a 10-digit mobile number'};
+}
+
 // Shared "Call Update" section appended to Lead / Equity / MF edit forms.
 // Lets the RM optionally log the edit as a call (so call history + count stay accurate).
-function callMergeSection(){
+function callMergeSection(seg){
   return `
   <div class="form-section" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
     <button type="button" class="btn btn-success" id="m_call_toggle" style="padding:5px 14px;font-size:.85rem" onclick="toggleCallLogSection(this)">✓ Call will be logged (click to skip)</button>
@@ -7157,6 +7204,7 @@ function callMergeSection(){
       </select></div>
       <div class="form-field"><label>Call Notes</label><input id="m_call_note" placeholder="What was discussed?"></div>
     </div>
+    ${seg==='equity'?famSpokeHtml('m'):''}
   </div>`;
 }
 
@@ -7188,10 +7236,12 @@ function maybeLogMergedCall(seg, id, name, rm){
   const date=(lastEl&&lastEl.value)||today();
   const nextEl=document.getElementById(seg==='lead'?'l_next_call':'f_next_call');
   const nextCall=nextEl?nextEl.value:'';
+  let fam = seg==='equity' ? readFamSpoke('m', id) : {};
+  if(fam.err){ toast('👪 Family member not saved: '+fam.err,'error'); fam={}; }
   DB.addCallLog({
     id:uid(), client_id:id, seg, date, status, note,
     next_call:nextCall, created:today(), ts:new Date().toISOString(),
-    client_name:name||'', rm:rm||'', remarks:note, by:CU.name
+    client_name:name||'', rm:rm||'', remarks:note, by:CU.name, ...fam
   });
 }
 
@@ -7250,7 +7300,7 @@ function clientForm(seg, c){
       </select></div>
       <div class="form-field"><label>Remarks</label><input id="f_remarks" value="${c?.remarks||''}" placeholder="Any remarks"></div>
     </div>
-    ${callMergeSection()}
+    ${callMergeSection('equity')}
     </div>`;
   } else {
     return `
@@ -7686,6 +7736,7 @@ function viewClient(id,seg){
     body+=logs.map(l=>`<div class="call-log-item ${l.seg==='equity'?'eq':'mf'}">
       <div class="call-date">${fmtDate(l.date)}${fmtTime(l.ts)?' · '+fmtTime(l.ts):''} — ${l.seg==='equity'?'Equity':'MF'}</div>
       <div class="call-note">${l.note||'—'}</div>
+      ${(l.fam_id||l.fam_mobile)?`<div style="font-size:.75rem;color:#6d28d9;font-weight:600;margin:2px 0">👪 Spoke to family member: ${escapeHtml(l.fam_name||'')}${l.fam_name&&l.fam_mobile?' · ':''}${escapeHtml(l.fam_mobile||'')}</div>`:''}
       <div class="call-status"><span class="badge ${l.status==='Done'?'b-done':'b-pending'}">${l.status}</span>
         ${l.next_call?`→ Next: ${fmtDate(l.next_call)}`:''}
       </div></div>`).join('');
@@ -7850,6 +7901,7 @@ function logCall(id,seg){
       <div class="form-field"><label>Call Notes</label>
         <textarea id="cl_note" placeholder="What was discussed? Any commitment made?" rows="4"></textarea></div>
     </div>
+    ${seg==='equity'?famSpokeHtml('cl'):''}
     <div class="form-row">
       <div class="form-field"><label>Next Call Date</label><input id="cl_next" type="date" value="${_clampNCWork(addDays(today(),7))}"${_ncAttr()}></div>
       <div class="form-field"><label>Follow-up Status</label><select id="cl_followup">${seg==='equity'?`
@@ -7899,13 +7951,15 @@ async function saveCallLog(){
 
   const clients2=DB.get(seg==='equity'?'eq_clients':'mf_clients')||[];
   const clientObj=clients2.find(x=>x.id===id);
+  const fam = seg==='equity' ? readFamSpoke('cl', id) : {};
+  if(fam.err){ toast(fam.err,'error'); return; }
   DB.addCallLog({
     id:uid(), client_id:id, seg, date, status, note,
     next_call:nextCall, created:today(), ts:new Date().toISOString(),
     client_name: clientObj?clientObj.name:'',
     rm: clientObj?clientObj.rm:'',
     remarks: note,
-    by: CU.name
+    by: CU.name, ...fam
   });
 
   // Update client record
