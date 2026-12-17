@@ -64,7 +64,10 @@
      hai (failed / missed call me talk duration 0 hota hai, par ring time
      isi se pata chalta hai).
    • Call log hai, PBX me sirf missed / failed OUTGOING attempt mila aur har
-     attempt 15 sec se kam baja → "⚡ Rang only 3s — not tried again".
+     attempt 15 sec se kam chala → "⚡ Attempt lasted only 3s — not tried again".
+     NOTE: ye talk time NAHI hai (VLS ka "0 sec" talk time hai) — ye
+     Call End − Call Start = koshish ka kul samay (click-to-call me RM ka
+     phone + client ko dial dono shamil).
    • RM ko popup (aaj + kal ki PBX file se, har 10 min check): kis client ko
      itni chhoti ring di aur dobara try nahi kiya. "OK" ke baad wahi line
      dobara nahi aati (localStorage).
@@ -1022,7 +1025,7 @@ window.PBX = (function(){
   function verTip(v){
     const cv=v.cov?` (PBX file covers ${v.cov.from.slice(0,5)}–${v.cov.to.slice(0,5)})`:'';
     if(v.k==='fam') return `RM logged that they spoke to a family member${cv}\n`+v.calls.filter(e=>e._via).map(e=>`${(e.time||'').slice(0,5)} · ${agentName(e)} · with ${e._via} · ${e.dur||'—'}`).join('\n');
-    if(v.k==='ok'||v.k==='try') return `${VI[v.k].lbl}${cv}\n`+v.calls.map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)} · ${e.dur||'—'} · ${e.status}${(!isConS(e.status)&&e.ring_sec!=null)?` · rang ${e.ring_sec}s`:''}`).join('\n');
+    if(v.k==='ok'||v.k==='try') return `${VI[v.k].lbl}${cv}\n`+v.calls.map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)} · ${e.dur||'—'} · ${e.status}${(!isConS(e.status)&&e.ring_sec!=null)?` · attempt lasted ${e.ring_sec}s (start to end)`:''}`).join('\n');
     if(v.k==='bad') return `No PBX call with this client on this day${cv}${v.logT?`\nRM logged the call at ${v.logT.slice(0,5)}`:''}\nThe RM may have updated it by mistake (or called from a personal mobile).`;
     if(v.k==='late') return `Cannot verify yet${cv}${v.logT?`\nRM logged at ${v.logT.slice(0,5)} — the PBX file does not cover that time.`:'\nThe PBX file does not cover the full day.'}\nUpload the full-day file to check.`;
     return 'No PBX file uploaded for this day';
@@ -1037,7 +1040,7 @@ window.PBX = (function(){
     const mx=Math.max(...out.map(e=>+e.ring_sec||0));
     return mx<SHORT_SEC ? {n:out.length, max:mx, calls:out} : null;
   }
-  const shortTxt = sh => `⚡ Rang only ${sh.max}s${sh.n>1?` (${sh.n} tries, all under ${SHORT_SEC}s)`:' — not tried again'}`;
+  const shortTxt = sh => `⚡ Attempt lasted only ${sh.max}s${sh.n>1?` (${sh.n} tries, all under ${SHORT_SEC}s)`:' — not tried again'}`;
 
   // RM ke apne clients: us din call log hai par PBX me sirf chhoti ring
   function shortRowsFor(me, date){
@@ -1083,11 +1086,11 @@ window.PBX = (function(){
     <div class="modal" style="width:min(640px,94vw);max-width:94vw">
       <div class="modal-hdr" style="background:linear-gradient(135deg,#b45309,#c2410c)"><h3>📵 Very short call attempts</h3></div>
       <div class="modal-body">
-        <p style="font-size:.9rem;line-height:1.55;color:#334155;margin:0 0 12px">Hi ${esc(first)} 👋 The calls below rang for <b>less than ${SHORT_SEC} seconds</b> and were <b>not tried again</b>. A ring that short looks like a quick missed call. Please call these clients again properly. 🙏</p>
+        <p style="font-size:.9rem;line-height:1.55;color:#334155;margin:0 0 12px">Hi ${esc(first)} 👋 These call attempts lasted <b>less than ${SHORT_SEC} seconds</b> and were <b>not tried again</b>. An attempt that short looks like a quick missed call. Please call these clients again properly. 🙏</p>
         <div class="pbx-box scroll" style="max-height:46vh"><table class="pbx-tbl"><thead><tr><th>Client</th><th>Day</th><th>PBX attempt</th></tr></thead><tbody>${
           rows.map(r=>`<tr><td><b>${esc(r.c.name||r.c.code)}</b><br><small style="color:#64748b">${esc(r.c.code||'')}${r.c.mobile?' · '+esc(r.c.mobile):''}</small></td>
             <td style="white-space:nowrap">${r.date===today()?'Today':fmtDate(r.date)}${r.logT?`<br><small style="color:#64748b">logged ${esc(r.logT.slice(0,5))}</small>`:''}</td>
-            <td>${r.sh.calls.map(e=>`${esc((e.time||'').slice(0,5))} · rang <b style="color:#b91c1c">${e.ring_sec}s</b> · ${esc(e.status)}`).join('<br>')}</td></tr>`).join('')
+            <td>${r.sh.calls.map(e=>`${esc((e.time||'').slice(0,5))} · attempt <b style="color:#b91c1c">${e.ring_sec}s</b> · ${esc(e.status)}`).join('<br>')}</td></tr>`).join('')
         }</tbody></table></div>
       </div>
       <div class="modal-footer"><button class="btn btn-teal" id="pbxShortOk">👍 OK, I’ll call them again</button></div>
@@ -1209,7 +1212,7 @@ window.PBX = (function(){
     const k=$('pbxv-k');
     k.innerHTML = o
       ? '<option value="">All results</option><option value="bad">❌ No call with client</option><option value="after">⏱️ Call only after order</option><option value="try">🟠 Only missed call before order</option><option value="ok">✅ Call before order</option><option value="late">❔ Cannot verify yet</option><option value="nonreco">⚠️ Broker: Non Reconciled</option>'
-      : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="short">⚡ Short ring (under 15s)</option><option value="fam">👪 Verified via family</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
+      : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="short">⚡ Short attempt (under 15s)</option><option value="fam">👪 Verified via family</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
     $('pbxv-exec-w').style.display = o ? '' : 'none';
     $('pbxv-up').style.display = (o && canUse()) ? '' : 'none';
     $('pbxv-info').innerHTML = o ? ORD_INFO : LOG_INFO;
@@ -1306,11 +1309,11 @@ window.PBX = (function(){
     const T={n:0,ok:0,fam:0,try:0,short:0,bad:0,late:0,t:0,c:0,talk:0};
     names.forEach(n=>{ const s=sum[n]||{}, p=pbxBy[n]||{}; ['n','ok','fam','try','short','bad','late'].forEach(k=>T[k]+=s[k]||0); T.t+=p.t||0; T.c+=p.c||0; T.talk+=p.talk||0; });
     let h=`<div class="pbx-stats" style="margin-top:4px">
-        ${statC(T.n,'Clients called (CRM)','#0f1f3d','',!fk&&!fr)}${statC(T.ok,'✅ Verified','#0f7a45','ok',fk==='ok')}${statC(T.fam,'👪 Via family','#6d28d9','fam',fk==='fam')}${statC(T.try,'🟠 Attempt only','#b45309','try',fk==='try')}${statC(T.short,'⚡ Short ring (&lt;15s)','#b91c1c','short',fk==='short')}${statC(T.bad,'❌ Not in PBX','#b91c1c','bad',fk==='bad')}${statC(T.late,'❔ Cannot verify','#64748b','late',fk==='late')}${stat(T.c,'📞 PBX connected calls','#0891b2')}
+        ${statC(T.n,'Clients called (CRM)','#0f1f3d','',!fk&&!fr)}${statC(T.ok,'✅ Verified','#0f7a45','ok',fk==='ok')}${statC(T.fam,'👪 Via family','#6d28d9','fam',fk==='fam')}${statC(T.try,'🟠 Attempt only','#b45309','try',fk==='try')}${statC(T.short,'⚡ Short attempt (&lt;15s)','#b91c1c','short',fk==='short')}${statC(T.bad,'❌ Not in PBX','#b91c1c','bad',fk==='bad')}${statC(T.late,'❔ Cannot verify','#64748b','late',fk==='late')}${stat(T.c,'📞 PBX connected calls','#0891b2')}
       </div>
       <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your Equity clients only':'Equity clients only, grouped by the client’s RM · Megha and Anjali (back office) are not counted'} · <b>Click any number</b> to see those clients</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
-      <th>RM</th><th class="num">Clients called (CRM)</th><th class="num">✅ Verified</th><th class="num">👪 Via family</th><th class="num">🟠 Attempt only</th><th class="num">⚡ Short ring</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
+      <th>RM</th><th class="num">Clients called (CRM)</th><th class="num">✅ Verified</th><th class="num">👪 Via family</th><th class="num">🟠 Attempt only</th><th class="num">⚡ Short attempt</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
       (names.length? names.map(n=>{ const s=sum[n]||{n:0,ok:0,fam:0,try:0,short:0,bad:0,late:0}; const p=pbxBy[n]||{t:0,c:0,talk:0};
         const pct=s.n? Math.round(100*s.bad/s.n):0;
         const rn = sum[n] ? n : null;     // sirf PBX me hai (CRM me koi client nahi) — click nahi
@@ -1340,7 +1343,7 @@ window.PBX = (function(){
       : '<tr><td colspan="8" class="pbx-empty">No records</td></tr>')+`</tbody></table></div>`;
     body.innerHTML=h;
   }
-  function callLine(e,extra){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span>${(!isConS(e.status)&&e.ring_sec!=null)?` <small style="color:#b91c1c">(rang ${e.ring_sec}s)</small>`:''}${e._via?` · <b style="color:#6d28d9">👪 ${esc(e._via)}</b>`:''}</span>`; }
+  function callLine(e,extra){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span>${(!isConS(e.status)&&e.ring_sec!=null)?` <small style="color:#b91c1c" title="Call start to call end — how long the system tried. Not talk time.">(attempt ${e.ring_sec}s)</small>`:''}${e._via?` · <b style="color:#6d28d9">👪 ${esc(e._via)}</b>`:''}</span>`; }
   function callList(calls,max){
     max=max||4; if(!calls||!calls.length) return '—';
     const shown=calls.slice(0,max), more=calls.length-shown.length;
