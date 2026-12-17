@@ -59,7 +59,7 @@
      mili → "👪 Verified via family member" (alag status, ✅ me mix nahi).
    • Orders tab me koi badlav NAHI.
 
-   v16: limit = desk phone (TRUNK) 15 sec, click-to-call (1600_S2KID) 50 sec.
+   v17: limit = desk phone (TRUNK) 20 sec, click-to-call (1600_S2KID) 60 sec.
    v13 (17-Dec-2026): ⚡ SHORT ATTEMPT POPUP
    • Xtend file se ring ka samay = Call End − Call Start (ring_sec) save hota
      hai (failed / missed call me talk duration 0 hota hai, par ring time
@@ -1033,9 +1033,9 @@ window.PBX = (function(){
   }
 
   /* ── ⚡ Short attempts (ring < 15 sec, dobara try nahi) ─────────────────── */
-  // 17-Dec-2026 (Dilip): desk phone (TRUNK) = 15 sec, click-to-call (1600_S2KID) = 50 sec
+  // 17-Dec-2026 (Dilip): desk phone (TRUNK) = 20 sec, click-to-call (1600_S2KID) = 60 sec
   // — click-to-call me system pehle RM ka phone milata hai, isliye uska samay zyada
-  const SHORT_SEC = 15, SHORT_SEC_C2C = 50;
+  const SHORT_SEC = 20, SHORT_SEC_C2C = 60;
   const isC2C = e => /s2kid/i.test(e.trunk||'') || /s2kid/i.test(e.agent||'') || /s2kid/i.test(e.line||'');
   const shortLim = e => isC2C(e) ? SHORT_SEC_C2C : SHORT_SEC;
   function shortInfo(v){
@@ -1218,7 +1218,7 @@ window.PBX = (function(){
     const k=$('pbxv-k');
     k.innerHTML = o
       ? '<option value="">All results</option><option value="bad">❌ No call with client</option><option value="after">⏱️ Call only after order</option><option value="try">🟠 Only missed call before order</option><option value="ok">✅ Call before order</option><option value="late">❔ Cannot verify yet</option><option value="nonreco">⚠️ Broker: Non Reconciled</option>'
-      : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="short">⚡ Short attempt (15s desk / 50s click-to-call)</option><option value="fam">👪 Verified via family</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
+      : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="short">⚡ Short attempt (20s desk / 60s click-to-call)</option><option value="fam">👪 Verified via family</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
     $('pbxv-exec-w').style.display = o ? '' : 'none';
     $('pbxv-up').style.display = (o && canUse()) ? '' : 'none';
     $('pbxv-info').innerHTML = o ? ORD_INFO : LOG_INFO;
