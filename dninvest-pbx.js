@@ -1616,7 +1616,7 @@ window.PBX = (function(){
     if(sel){ sel.style.boxShadow='0 0 0 2px '+((VI[f]||{}).col||'#0891b2'); sel.style.fontWeight='700'; }
     if(need.size && !pfLoading){
       pfLoading=true;
-      const rc=$('eq-count'); if(rc) rc.textContent='⏳ PBX data load ho raha hai…';
+      const rc=$('eq-count'); if(rc) rc.textContent='⏳ Loading PBX data…';
       pbxMonthSet().then(set=>{
         const ms=[...need];
         // jis mahine ka PBX data hai hi nahi, use khaali maan lo (baar-baar fetch na ho)

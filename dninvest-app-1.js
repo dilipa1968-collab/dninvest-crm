@@ -3246,14 +3246,14 @@ async function markBdayWished(clientId, clientKey, via){
   let _res=null;
   try{ _res = await DB.setClient(clientKey, ex); }catch(e){ console.log('bday stamp sync error',e); }
   if(_res && _res.ok) _bdayPendRemove(clientId, clientKey);
-  else { try{ toast('Birthday "Sent" mark abhi sync nahi hua — net aate hi apne aap ho jayega','error'); }catch(e){} }
+  else { try{ toast('Birthday "Sent" mark has not synced yet — it will sync automatically when you are back online','error'); }catch(e){} }
   if(!already){
     try{
       await DB.addActivityLog([{
         id: uid(), type:'birthday_wish', seg: clientKey==='eq_clients'?'equity':'mf',
         client_id: ex.id, client_name: ex.name, rm: ex.rm||'',
         by: CU.name, date: stamp.at,
-        changes: [{field:'Birthday Wish', old:'—', new:(via==='card'?'Card bheja':'WhatsApp wish bheja')}]
+        changes: [{field:'Birthday Wish', old:'—', new:(via==='card'?'Card sent':'WhatsApp wish sent')}]
       }]);
     }catch(e){}
   }
@@ -3502,10 +3502,10 @@ function _drawBirthdayCard(emblemImg, name, num, first, clientId, clientKey){
         navigator.share({files:[file], title:'Happy Birthday',
           text:'Happy Birthday '+first+'! 🎉🎂 — D N Investment'})
           .then(function(){ markBdayWished(clientId,clientKey,'card');
-            hint.innerHTML='✅ Share sheet me WhatsApp chunkar '+first+' ko bhej do. 🎉'; })
+            hint.innerHTML='✅ In the share sheet, choose WhatsApp and send it to '+first+'. 🎉'; })
           .catch(function(e){
             if(e && e.name==='AbortError') return;   // user ne share cancel kiya
-            hint.innerHTML='⚠️ Share nahi khula — <b>Download</b> karke WhatsApp par bhejo, phir <b>✅ Mark as Sent</b> dabao.';
+            hint.innerHTML='⚠️ The share sheet did not open — <b>Download</b> the card, send it on WhatsApp, then tap <b>✅ Mark as Sent</b>.';
           });
         return;
       }
@@ -3997,7 +3997,7 @@ function refreshDash(){
           if(sent){
             let tm='';
             try{ tm=new Date(sent.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}); }catch(e){}
-            sentTag=`<span class="bday-sent" title="${escapeHtml(sent.by||'')} ne ${escapeHtml(sent.via==='card'?'card':'wish')} bheja${tm?' — '+tm:''}"
+            sentTag=`<span class="bday-sent" title="${escapeHtml(sent.by||'')} sent the ${escapeHtml(sent.via==='card'?'card':'wish')}${tm?' — '+tm:''}"
               style="background:#dcfce7;color:#166534;font-size:.66rem;font-weight:800;padding:2px 7px;border-radius:7px;white-space:normal;line-height:1.3">
               ✅ Sent${sent.by?' · '+escapeHtml(sent.by):''}${tm?' · '+tm:''}</span>`;
           }
@@ -11473,7 +11473,7 @@ function sqUpload(input){
       const uploadedDates = [...new Set(out.map(r=>r.sqDate).filter(Boolean))];
       let msg = 'Square-off merged — file se '+(out.length-balCount)+' rows ('+uploadedDates.map(sqFmtD).join(', ')+'), total '+finalRows.filter(r=>!r.bal).length+' clients';
       if(balCount) msg += ', '+balCount+' ledger-balance-only clients';
-      if(removedPaid) msg += ', '+removedPaid+' cleared (file me nahi) removed';
+      if(removedPaid) msg += ', '+removedPaid+' cleared (not in file) removed';
       if(dropped) msg += ', '+dropped+' old-date rows moved to 📅 History';
       toast(msg,'success');
       renderSquareoff(); updateBadges(); sqUpdateBell();
@@ -11567,7 +11567,7 @@ function renderSquareoff(){
     const anchor=document.getElementById('sq-search');
     if(anchor){
       const s=document.createElement('select');
-      s.id='sq-hist'; s.title='Purani date ka square-off data dekho';
+      s.id='sq-hist'; s.title='View square-off data for an earlier date';
       s.style.cssText='min-width:180px;font-weight:600';
       s.innerHTML='<option value="">🔴 Live (current)</option>';
       s.onchange=sqHistChange;
@@ -13713,7 +13713,7 @@ function updateMsgBadge(){
 function sendRmMessage(){
   if(!CU || CU.role === 'admin') return;
   const text = (document.getElementById('rm-msg-text').value || '').trim();
-  if(!text){ toast('Message likhein', 'error'); return; }
+  if(!text){ toast('Please type a message', 'error'); return; }
   const threads = getRmMessages();
   let thread = threads.find(t => t.rmUsername === CU.username);
   const msgId = uid();
@@ -13733,7 +13733,7 @@ function sendRmMessage(){
 function adminReplyToRm(rmUsername){
   const inp = document.getElementById('admin-reply-' + rmUsername);
   const text = (inp ? inp.value : '').trim();
-  if(!text){ toast('Reply likhein', 'error'); return; }
+  if(!text){ toast('Please type a reply', 'error'); return; }
   const threads = getRmMessages();
   const thread = threads.find(t => t.rmUsername === rmUsername);
   if(!thread){ toast('Thread not found', 'error'); return; }
@@ -14815,7 +14815,7 @@ async function doContactImport(){
   if(ambigNames.size){
     setTimeout(()=>{
       showReport(`Duplicate Names — Skipped (${ambigNames.size} names / ${ambiguous} rows)`,
-        ['#','Naam','Wajah'],
+        ['#','Name','Reason'],
         [...ambigNames].map((n,i)=>[i+1, n, 'The CRM has 1+ investors with this same name, and a PAN match could not confirm which one — please update manually']));
     }, 600);
   }
@@ -15183,7 +15183,7 @@ async function doImport(){
   if(ambigRows.length){
     setTimeout(()=>{
       showReport(`Same Name — Skipped (${ambigRows.length} rows)`,
-        ['#','Naam','Client ID','PAN','AUM','Wajah'],
+        ['#','Name','Client ID','PAN','AUM','Reason'],
         ambigRows.map((r,i)=>[i+1, r.name, r.client_id||'—', r.pan||'—',
           (r.aum||0).toLocaleString('en-IN'),
           'There is more than 1 investor with this name — please update manually']));
@@ -15303,7 +15303,7 @@ function openMfDupMerge(){
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px';
   let body;
   if(!groups.length){
-    body='<div style="padding:34px;text-align:center"><div style="font-size:2rem">✅</div><div style="font-size:1.05rem;font-weight:700;margin-top:8px">No Duplicates Found</div><div style="color:#64748b;font-size:.85rem;margin-top:6px">There are no MF investors sharing the same PAN / mobile / name.</div><div style="margin-top:16px"><button class="btn btn-outline" onclick="document.getElementById(\'mfDupOverlay\').remove()">Band Karein</button></div></div>';
+    body='<div style="padding:34px;text-align:center"><div style="font-size:2rem">✅</div><div style="font-size:1.05rem;font-weight:700;margin-top:8px">No Duplicates Found</div><div style="color:#64748b;font-size:.85rem;margin-top:6px">There are no MF investors sharing the same PAN / mobile / name.</div><div style="margin-top:16px"><button class="btn btn-outline" onclick="document.getElementById(\'mfDupOverlay\').remove()">Close</button></div></div>';
   } else {
     let rows='';
     groups.forEach((g,gi)=>{
@@ -15316,13 +15316,13 @@ function openMfDupMerge(){
       const cids=new Set(g.recs.map(c=>String(c.client_id||'').trim()).filter(Boolean));
       const kind = (cids.size===1 && g.recs.every(c=>String(c.client_id||'').trim())) ? 'Client ID'
                  : (pans.size===1 && g.recs.every(c=>/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(c.pan||'').trim().toUpperCase()))) ? 'PAN'
-                 : 'Mobile + Naam';
+                 : 'Mobile + Name';
       let cards='';
       g.recs.forEach(c=>{
         const isP=c.id===prim.id;
         const m=String(c.mobile||'').replace(/\D/g,'').slice(-10);
         cards+='<tr style="background:'+(isP?'#ecfdf5':'#fff')+'">'
-          +'<td style="padding:5px 8px;border-top:1px solid #eee;white-space:nowrap">'+(isP?'<span style="color:#059669;font-weight:700">✔ Rakhenge</span>':'<span style="color:#b91c1c">Hatega</span>')+'</td>'
+          +'<td style="padding:5px 8px;border-top:1px solid #eee;white-space:nowrap">'+(isP?'<span style="color:#059669;font-weight:700">✔ Keep</span>':'<span style="color:#b91c1c">Remove</span>')+'</td>'
           +'<td style="padding:5px 8px;border-top:1px solid #eee">'+esc(c.name||'—')+'</td>'
           +'<td style="padding:5px 8px;border-top:1px solid #eee">'+esc(c.pan||'—')+'</td>'
           +'<td style="padding:5px 8px;border-top:1px solid #eee">'+(m||'—')+'</td>'
@@ -15334,7 +15334,7 @@ function openMfDupMerge(){
         +'<label style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:#f8fafc;cursor:pointer;font-weight:600;font-size:.85rem">'
         +'<input type="checkbox" class="mfdup-chk" data-key="'+esc(g.key)+'" checked> Group '+(gi+1)+' — '+g.recs.length+' records (same '+kind+') — merge</label>'
         +'<table style="width:100%;border-collapse:collapse;font-size:.8rem">'
-        +'<tr style="background:#f1f5f9;font-size:.72rem;color:#475569"><td style="padding:5px 8px">STATUS</td><td style="padding:5px 8px">NAAM</td><td style="padding:5px 8px">PAN</td><td style="padding:5px 8px">MOBILE</td><td style="padding:5px 8px;text-align:right">AUM</td><td style="padding:5px 8px">RM</td></tr>'
+        +'<tr style="background:#f1f5f9;font-size:.72rem;color:#475569"><td style="padding:5px 8px">STATUS</td><td style="padding:5px 8px">NAME</td><td style="padding:5px 8px">PAN</td><td style="padding:5px 8px">MOBILE</td><td style="padding:5px 8px;text-align:right">AUM</td><td style="padding:5px 8px">RM</td></tr>'
         +cards+'</table></div>';
     });
     body='<div style="padding:16px 18px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center">'
@@ -15429,7 +15429,7 @@ function openEqBadImportReview(){
       +'<div style="padding:10px 18px;font-size:.8rem;color:#7c5e10;background:#fffbeb;border-bottom:1px solid #fde68a">⚠️ These '+cands.length+' equity clients were added today but have a completely blank Last Trade Date — a real broker file always carries a Last Trade Date, so these look like they came from a wrongly-uploaded file (e.g. an MF AUM file). Uncheck any you don\'t want to delete, then confirm below.</div>'
       +'<div style="padding:16px 18px">'
       +'<table style="width:100%;border-collapse:collapse;font-size:.8rem">'
-      +'<tr style="background:#f1f5f9;font-size:.72rem;color:#475569"><td style="padding:5px 8px"><input type="checkbox" id="eqbad-all" checked onchange="document.querySelectorAll(\'.eqbad-chk\').forEach(x=>x.checked=this.checked)"></td><td style="padding:5px 8px">NAAM</td><td style="padding:5px 8px">CODE</td><td style="padding:5px 8px">MOBILE</td><td style="padding:5px 8px;text-align:right">ASSET VALUE</td><td style="padding:5px 8px">RM</td></tr>'
+      +'<tr style="background:#f1f5f9;font-size:.72rem;color:#475569"><td style="padding:5px 8px"><input type="checkbox" id="eqbad-all" checked onchange="document.querySelectorAll(\'.eqbad-chk\').forEach(x=>x.checked=this.checked)"></td><td style="padding:5px 8px">NAME</td><td style="padding:5px 8px">CODE</td><td style="padding:5px 8px">MOBILE</td><td style="padding:5px 8px;text-align:right">ASSET VALUE</td><td style="padding:5px 8px">RM</td></tr>'
       +rows+'</table>'
       +'<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">'
       +'<button class="btn btn-outline" onclick="document.getElementById(\'eqBadImportOverlay\').remove()">Cancel</button>'
@@ -16051,7 +16051,7 @@ function handleEqFile(input){
       (colMap.last_trade_date!==undefined
         ? `<div style="background:#FEF6E7;color:#92400E;padding:8px 10px;border-radius:8px;font-size:.8rem;font-weight:600;margin-top:6px">
            📅 Status will be based on <b>Last Trade Date</b> (older than 1 year = Inactive):<br>
-           🟢 ${nAct} Active &nbsp;·&nbsp; 🟡 ${nInact} Inactive &nbsp;·&nbsp; 🔴 ${nClosed} Closed${nUnk?` &nbsp;·&nbsp; ⚪ ${nUnk} last trade blank (status waisa hi rahega)`:''}
+           🟢 ${nAct} Active &nbsp;·&nbsp; 🟡 ${nInact} Inactive &nbsp;·&nbsp; 🔴 ${nClosed} Closed${nUnk?` &nbsp;·&nbsp; ⚪ ${nUnk} last trade blank (status stays unchanged)`:''}
            ${nFlip?`<br>⚠️ Of these, the file says <b>${nFlip}</b> are "Active" but haven't traded in 1 year — they were kept Inactive.`:''}
            <br>New Closed accounts will not be added; existing clients will be marked Closed.</div>`
         : `<div style="background:#FEE2E2;color:#991B1B;padding:8px 10px;border-radius:8px;font-size:.8rem;font-weight:600;margin-top:6px">
@@ -16322,7 +16322,7 @@ function handleEqBulkFile(input){
     if(badDates.length){
       html += `<div style="background:#fff7e6;color:var(--orange);padding:10px;border-radius:8px;font-size:.8rem;margin-top:8px;font-weight:600">
        ⚠️ ${badDates.length} row(s) have an invalid DOB — that DOB will be skipped.
-       <a href="#" onclick="showEqBulkBadDobReport();return false;" style="color:var(--teal);text-decoration:underline;margin-left:6px">Dekho</a></div>`;
+       <a href="#" onclick="showEqBulkBadDobReport();return false;" style="color:var(--teal);text-decoration:underline;margin-left:6px">View</a></div>`;
       window._eqBulkBadDob = badDates;
     } else {
       window._eqBulkBadDob = null;
@@ -16335,7 +16335,7 @@ function handleEqBulkFile(input){
 function showEqBulkBadDobReport(){
   if(!window._eqBulkBadDob) return;
   showReport(`Invalid DOB rows (${window._eqBulkBadDob.length})`,
-    ['Client Code','File ki value','Wajah'], window._eqBulkBadDob);
+    ['Client Code','Value in file','Reason'], window._eqBulkBadDob);
 }
 
 async function doEqBulkUpdate(){
@@ -16494,7 +16494,7 @@ function handleMfBulkDobFile(input){
     if(mfBulkDobBad.length){
       html += `<div style="background:#fff7e6;color:var(--orange);padding:10px;border-radius:8px;font-size:.8rem;margin-top:8px;font-weight:600">
        ⚠️ ${mfBulkDobBad.length} row(s) skipped (invalid DOB or PAN/Client Code missing).
-       <a href="#" onclick="showMfBulkDobBadReport();return false;" style="color:var(--teal);text-decoration:underline;margin-left:6px">Dekho</a></div>`;
+       <a href="#" onclick="showMfBulkDobBadReport();return false;" style="color:var(--teal);text-decoration:underline;margin-left:6px">View</a></div>`;
     }
     document.getElementById('mf-bulk-dob-preview').innerHTML = html;
     document.getElementById('mfBulkDobBtnGo').disabled = false;
@@ -16503,7 +16503,7 @@ function handleMfBulkDobFile(input){
 
 function showMfBulkDobBadReport(){
   if(!mfBulkDobBad.length) return;
-  showReport(`Skipped rows (${mfBulkDobBad.length})`, ['Name','PAN / Client Code','Wajah'], mfBulkDobBad);
+  showReport(`Skipped rows (${mfBulkDobBad.length})`, ['Name','PAN / Client Code','Reason'], mfBulkDobBad);
 }
 
 async function doMfBulkDobUpdate(){

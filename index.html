@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-12-18-v1';
+  const APP_VERSION = '2026-12-18-en1';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -1356,13 +1356,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
       <button class="btn-sm" id="changeCredBtn" onclick="openChangeCredModal()" style="background:var(--teal);display:none" title="Change PIN/Password">
         🔑 <span class="cred-btn-text">Change PIN/Password</span>
       </button>
-      <button class="btn-sm" id="hrPortalTopBtn" onclick="openHrPortal()" title="HR Portal kholo" style="background:#7c3aed;display:none;padding:5px 10px;font-size:.72rem;border-radius:8px;border:none;color:#fff;cursor:pointer;font-weight:700;white-space:nowrap">
+      <button class="btn-sm" id="hrPortalTopBtn" onclick="openHrPortal()" title="Open HR Portal" style="background:#7c3aed;display:none;padding:5px 10px;font-size:.72rem;border-radius:8px;border:none;color:#fff;cursor:pointer;font-weight:700;white-space:nowrap">
         👔 <span class="topbar-btn-text">HR</span>
       </button>
-      <button class="btn-sm" id="assetTrackerTopBtn" onclick="openAssetTracker()" title="Asset & Net Worth Tracker kholo" style="background:#c9971e;display:none;padding:5px 10px;font-size:.72rem;border-radius:8px;border:none;color:#fff;cursor:pointer;font-weight:700;white-space:nowrap">
+      <button class="btn-sm" id="assetTrackerTopBtn" onclick="openAssetTracker()" title="Open Asset & Net Worth Tracker" style="background:#c9971e;display:none;padding:5px 10px;font-size:.72rem;border-radius:8px;border:none;color:#fff;cursor:pointer;font-weight:700;white-space:nowrap">
         💰 <span class="topbar-btn-text">Assets</span>
       </button>
-      <button class="btn-sm" id="tradesAppTopBtn" onclick="openTradesApp()" title="Daily Trade Confirmations kholo" style="background:#0f7a45;padding:5px 10px;font-size:.72rem;border-radius:8px;border:none;color:#fff;cursor:pointer;font-weight:700;white-space:nowrap">
+      <button class="btn-sm" id="tradesAppTopBtn" onclick="openTradesApp()" title="Open Daily Trade Confirmations" style="background:#0f7a45;padding:5px 10px;font-size:.72rem;border-radius:8px;border:none;color:#fff;cursor:pointer;font-weight:700;white-space:nowrap">
         📋 <span class="topbar-btn-text">Trades</span>
       </button>
       <button class="btn-sm" id="topbarClearCacheBtn" onclick="clearCrmCache()" title="Clears stale/old data and does a fresh reload" style="background:#64748b;padding:5px 10px;font-size:.72rem;border-radius:8px;border:none;color:#fff;cursor:pointer;font-weight:700;white-space:nowrap">
@@ -1492,7 +1492,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
       <div class="nav-item" onclick="showPage('rm-backup')" id="nav-rm-backup" style="display:none" title="Weekly backup lena">
         <span class="icon">💾</span> Data Backup
       </div>
-      <div class="nav-item" onclick="sqClearHistory()" id="nav-sq-histclr" style="display:none;color:#dc2626" title="Square-off ki saved date-wise history delete karo (sirf Admin)">
+      <div class="nav-item" onclick="sqClearHistory()" id="nav-sq-histclr" style="display:none;color:#dc2626" title="Delete the saved date-wise square-off history (Admin only)">
         <span class="icon">🗂️</span> Clear SQ History
       </div>
 
@@ -1638,7 +1638,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <div class="page-title">Equity Clients <span id="eq-total-label"></span></div>
           <div class="hdr-actions eq-actbar">
             <div class="eqab-group">
-              <button class="eqab-btn" onclick="exportCSV('equity')" title="Filter kiye hue clients Excel me">⬇️ Export</button>
+              <button class="eqab-btn" onclick="exportCSV('equity')" title="Export the filtered clients to Excel">⬇️ Export</button>
               <button class="eqab-btn" onclick="openEqImportModal()" id="eqImportBtn">📥 Import Excel</button>
             </div>
             <div class="eqab-group eqab-pbx">
@@ -1649,8 +1649,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
               <button class="eqab-btn" onclick="eqToolsToggle(event)" id="eqToolsBtn" title="Admin tools">⚙️ Admin Tools <span style="font-size:.7em">▾</span></button>
               <div class="eqab-menu" id="eqToolsMenu">
                 <button onclick="eqToolsClose();openEqBulkModal()" id="eqBulkBtn" style="display:none">⇅ Bulk Update <small>RM / PAN / DOB</small></button>
-                <button onclick="eqToolsClose();fixAllMobiles()" id="eqFixMobileBtn" style="display:none">🧹 Fix Mobile <small>91 hatao</small></button>
-                <button onclick="eqToolsClose();fixStatusByLastTrade()" id="eqFixStatusBtn" style="display:none">🔄 Fix Status <small>Last Trade se</small></button>
+                <button onclick="eqToolsClose();fixAllMobiles()" id="eqFixMobileBtn" style="display:none">🧹 Fix Mobile <small>remove 91</small></button>
+                <button onclick="eqToolsClose();fixStatusByLastTrade()" id="eqFixStatusBtn" style="display:none">🔄 Fix Status <small>from Last Trade</small></button>
                 <button onclick="eqToolsClose();backfillRemarksStreak()" id="eqBackfillRmkBtn" style="display:none" title="Rebuild the Remarks same-streak count for existing clients from Call Log / Activity Log history">⚠️ Backfill Remarks Streak</button>
               </div>
             </div>
@@ -1674,13 +1674,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="H">🟣 H — HNI</option>
             <option value="MH">🟢🟣 M+H — Both</option>
             <option value="NONE">⬜ Not MF Client</option></select>
-          <select onchange="PBX.pbxFilterChanged()" id="eq-pbx" title="Last Call ke paas wale PBX icon (✅ 👪 🟠 ❌ ❔) se filter — sirf jin clients ki Last Call Date ki PBX file upload hui hai" style="display:none;background:#F5FBFE;border:1px solid #A5D8EA;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">📞 PBX Status</option>
-            <option value="ok">✅ Verified — call mili</option>
-            <option value="fam">👪 Family member se baat</option>
-            <option value="try">🟠 Sirf missed / failed</option>
-            <option value="bad">❌ PBX me call nahi</option>
-            <option value="late">❔ Abhi verify nahi</option>
-            <option value="none">⬜ PBX file nahi / Last Call khaali</option></select>
+          <select onchange="PBX.pbxFilterChanged()" id="eq-pbx" title="Filter by the PBX icon next to Last Call (✅ 👪 🟠 ❌ ❔). Works for clients whose Last Call date has a PBX file uploaded." style="display:none;background:#F5FBFE;border:1px solid #A5D8EA;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">📞 PBX Status</option>
+            <option value="ok">✅ Verified — call found</option>
+            <option value="fam">👪 Spoke to family member</option>
+            <option value="try">🟠 Missed / failed only</option>
+            <option value="bad">❌ No call in PBX</option>
+            <option value="late">❔ Cannot verify yet</option>
+            <option value="none">⬜ No PBX file / no Last Call</option></select>
           <div class="filter-sep"></div>
           <select onchange="changePageSize('eq',this.value)" id="eq-pagesize" style="max-width:98px;background:#FBF9FE;border:1px solid #D8C2F0;color:#1F2937;font-weight:500">
             <option value="50">50 / page</option>
@@ -2043,7 +2043,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <select onchange="filterMfp()" id="mfp-rm" style="background:#FDF8FA;border:1px solid #F0C4D3;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">All Equity RMs</option></select>
           <select onchange="filterMfp()" id="mfp-hni" title="HNI = Equity Asset Value ≥ ₹5L" style="background:#F7F7FD;border:1px solid #D6D6F0;border-radius:8px;color:#1F2937;font-weight:500;max-width:165px;max-width:130px"><option value="">🏷️ All</option><option value="H">🟣 HNI only</option><option value="NH">Non-HNI</option></select>
           <select onchange="filterMfp()" id="mfp-trade" title="Filter by last trade date" style="background:#F7F7FD;border:1px solid #D6D6F0;border-radius:8px;color:#1F2937;font-weight:500;max-width:165px"><option value="">📅 Any Last Trade</option><option value="30">Traded ≤ 30 days</option><option value="90">Traded ≤ 3 months</option><option value="365">Traded ≤ 1 year</option><option value="never">Never traded</option></select>
-          <select onchange="mfpSortFromDropdown()" id="mfp-sort" title="Sort order — sab pages par lagta hai" style="background:#F7F7FD;border:1px solid #D6D6F0;border-radius:8px;color:#1F2937;font-weight:500;max-width:165px"><option value="name">↕ Name A–Z</option><option value="trade_new">Last Trade — Newest first</option><option value="trade_old">Last Trade — Oldest first</option><option value="asset">Asset Value — High → Low</option><option value="custom" hidden>↕ Column sort</option></select>
+          <select onchange="mfpSortFromDropdown()" id="mfp-sort" title="Sort order — applies to all pages" style="background:#F7F7FD;border:1px solid #D6D6F0;border-radius:8px;color:#1F2937;font-weight:500;max-width:165px"><option value="name">↕ Name A–Z</option><option value="trade_new">Last Trade — Newest first</option><option value="trade_old">Last Trade — Oldest first</option><option value="asset">Asset Value — High → Low</option><option value="custom" hidden>↕ Column sort</option></select>
           <select onchange="changePageSize('mfp',this.value)" id="mfp-pagesize" style="max-width:98px;background:#FBF9FE;border:1px solid #D8C2F0;color:#1F2937;font-weight:500">
             <option value="50">50 / page</option>
             <option value="100">100 / page</option>
@@ -3505,7 +3505,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 <div id="syncBanner" style="display:none;position:fixed;top:50px;left:0;right:0;z-index:9999;background:#0d9488;color:#fff;text-align:center;font-size:.78rem;padding:4px 8px;font-weight:600">🔄 Syncing latest data from server…</div>
 
 
-<script src="dninvest-app-1.js?v=2026-12-17-v6"></script>
+<script src="dninvest-app-1.js?v=2026-12-18-en1"></script>
 
 <script src="dninvest-app-2.js?v=2026-10-13-v2"></script>
 
@@ -3533,7 +3533,7 @@ setInterval(function(){
   });
 },1200);
 </script>
-<script src="dninvest-pbx.js?v=2026-12-18-v1"></script>
+<script src="dninvest-pbx.js?v=2026-12-18-en1"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">
