@@ -261,6 +261,18 @@ window.PROF = (function(){
     if(by && by.toLowerCase()!==main.toLowerCase()) sub.push('📤 '+by);
     return {main, sub, mf, eq, by};
   }
+  // 🔍 Dheela search (18-Dec-2026): Agarwal = Agrawal = Aggarwal, spaces / dots / +91 ignore,
+  // har shabd alag se milta hai (kram koi bhi). CRM client ka naam + mobile bhi search me.
+  const loose = w => String(w||'').toLowerCase().replace(/[^a-z0-9]/g,'').replace(/[aeiou]/g,'').replace(/(.)\1+/g,'$1');
+  function matchQ(hay, q){
+    const H=String(hay||'').toLowerCase(), Hd=H.replace(/\D/g,''), Hl=H.split(/[^a-z0-9]+/).map(loose).join(' ');
+    return q.split(/\s+/).filter(Boolean).every(t=>{
+      if(H.includes(t)) return true;
+      const d=t.replace(/\D/g,'');
+      if(d.length>=4 && d.length===t.replace(/[^0-9a-z]/g,'').length) return Hd.includes(d.length>10?d.slice(-10):d);
+      const l=loose(t); return l.length>=3 && Hl.includes(l);
+    });
+  }
   function rows(){
     const q=($('prof-search')?.value||'').trim().toLowerCase();
     const rf=$('prof-risk')?.value||'';
@@ -285,7 +297,7 @@ window.PROF = (function(){
       .filter(r=>{
         if(!r) return false;
         if(rf && r.p.riskProfile!==rf) return false;
-        if(q && !([r.p.name,r.p.mobile,r.c&&r.c.rm,r.e&&r.e.rm,r.p.rm,r.other,r.s&&r.s.by].join(' ').toLowerCase().includes(q))) return false;
+        if(q && !matchQ([r.p.name,r.p.mobile,r.c&&r.c.name,r.c&&r.c.mobile,r.e&&r.e.name,r.e&&r.e.mobile,r.c&&r.c.rm,r.e&&r.e.rm,r.p.rm,r.other,r.s&&r.s.by].join(' '), q)) return false;
         return true;
       });
   }
@@ -748,8 +760,13 @@ window.PROF = (function(){
   }
   async function openFor(cid, seg){
     const c = seg==='equity' ? eqClient(cid) : mfClient(cid);
+    // Filter PEHLE lagao (pehle server load ke baad lagta tha → beech me poori list / khaali dikhti thi)
+    const s=$('prof-search'), rk=$('prof-risk'), sf=$('prof-src');
+    if(rk) rk.value=''; if(sf) sf.value='';
+    if(s && c) s.value=cleanMobile(c.mobile)||c.name;
     await open();
-    const s=$('prof-search'); if(s && c){ s.value=cleanMobile(c.mobile)||c.name; render(); }
+    // Mobile se na mila (client ne form me doosra number likha) → naam se dhoondho
+    if(s && c && !(window._profRows||[]).length && cleanMobile(c.mobile) && c.name){ s.value=c.name; render(); }
   }
   // ⚡ Prefetch (20-Nov-2026): login ke baad CRM ka data aate hi profiles PEECHE se load ho jaati hain
   // → 🧹 Clear Cache / naye browser ke baad bhi "📋 Client Profiles" kholte hi list taiyaar milti hai.
