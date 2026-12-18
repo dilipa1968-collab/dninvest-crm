@@ -18,6 +18,10 @@
       MF hamare yahan na ho). Kisi aur RM ka client nikle to uski investment chhupi rehti hai.
    🔗 Mobile alag ho to detail popup → "Link to CRM Client" (20-Nov-2026).
    💡 Detail popup me "Suggested Plan" (dninvest-profile-plan.js) apne aap banta hai (20-Nov-2026).
+   🔎 "Kisne bhara?" (18-Dec-2026) — form (dninvest-profile.html) bharte waqt browser ki
+      jaankari (meta) save karta hai. CRM har RM ke browser ko ID deta hai (dnv_device →
+      crm_data/user_devices). List me badge: 📱 client phone · 💻 computer · ⚠️ ek hi device
+      se kai form · 🚩 RM ka CRM login / CRM device. Filter "🚩 Check who filled".
    Depends on app-1.js: DB, CU, fdb, uid, today, fmtDate, fmtNum, toast,
    escapeHtml, closeModal, getMyMfClients.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -27,6 +31,7 @@ window.PROF = (function(){
   const $ = id => document.getElementById(id);
   const money = v => (v==null||v===''||isNaN(+v)) ? '—' : '₹'+(typeof fmtNum==='function'?fmtNum(+v):Math.round(+v).toLocaleString('en-IN'));
   let _profiles=[], _sends=[], _loaded=false, _deleted=new Set();
+  let _devices={};   // CRM device ID → {name, user, at}  (crm_data/user_devices)
   // Manual link (20-Nov-2026): profile ka mobile CRM se alag ho → RM haath se jodta hai.
   // crm_data/profile_links → {links:{<profile mobile>:{cid,seg,by,at}}}. Mobile par key
   // hai, isliye client form dobara bhare (record overwrite ho) tab bhi link bana rehta hai.
@@ -159,7 +164,7 @@ window.PROF = (function(){
   function norm(d){ const o={...d}; o._ms=tsMs(d.submittedAt); delete o.submittedAt; return o; }
   function readCache(){ try{ const c=JSON.parse(localStorage.getItem(CACHE)||localStorage.getItem(OLD_CACHE)||'null'); return (c && Array.isArray(c.p)) ? c : null; }catch(_){ return null; } }
   function writeCache(){
-    const v=JSON.stringify({p:_profiles, s:_sends, l:_links, at:Date.now()});
+    const v=JSON.stringify({p:_profiles, s:_sends, l:_links, d:_devices, at:Date.now()});
     try{ localStorage.setItem(CACHE, v); }
     catch(_){ try{ localStorage.setItem(CACHE, JSON.stringify({p:_profiles, s:[], l:_links, at:Date.now()})); }catch(__){ /* quota — memory me to hai */ } }
     try{ localStorage.removeItem(OLD_CACHE); }catch(_){}
@@ -184,6 +189,7 @@ window.PROF = (function(){
     const sendsP = T(fdb.collection('crm_data').doc(SEND_KEY).get(),'Sent-log').catch(e=>{ console.warn('profile_sends load failed',e); return null; });
     const delP = T(fdb.collection('crm_data').doc('profile_deleted').get(),'Deleted-list').catch(()=>null);
     const lkP = T(fdb.collection('crm_data').doc(LINK_KEY).get(),'Links').catch(()=>null);
+    const dvP = T(fdb.collection('crm_data').doc(DEV_KEY).get(),'Devices').catch(()=>null);
     let ps;
     try{ ps = await T(q.get(),'Profiles'); }
     catch(e){
@@ -192,7 +198,8 @@ window.PROF = (function(){
       // Fallback: bina orderBy (index/field ki dikkat ho to bhi chale) — sort browser me
       ps = await T(fdb.collection(COL).limit(1000).get(),'Profiles');
     }
-    const [sd, del, lk] = await Promise.all([sendsP, delP, lkP]);
+    const [sd, del, lk, dv] = await Promise.all([sendsP, delP, lkP, dvP]);
+    if(dv && dv.exists) _devices = dv.data().devices || {};
     if(del && del.exists && Array.isArray(del.data().ids)) _deleted=new Set(del.data().ids);
     if(lk) _links = (lk.exists && lk.data().links) || {};
     const fresh=ps.docs.map(d=>norm({_id:d.id, ...d.data()}));
@@ -282,8 +289,56 @@ window.PROF = (function(){
         return true;
       });
   }
+
+  // ══════ 🔎 Kisne bhara? (18-Dec-2026) ══════
+  const DEV_KEY='user_devices', DEV_LS='dnv_device', DEV_REG='dnv_device_reg';   // "dninvest_" se shuru nahi → Clear Cache nahi mitata
+  // CRM khulne par is browser ko ID do + Firestore me "ye kis RM ka device hai" (din me ek baar)
+  async function registerDevice(){
+    try{
+      if(!CU || !CU.name || typeof fdb==='undefined' || !fdb) return;
+      let id=localStorage.getItem(DEV_LS);
+      if(!id){ id='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); localStorage.setItem(DEV_LS,id); }
+      const tag=today()+'|'+CU.name;
+      if(localStorage.getItem(DEV_REG)===tag) return;
+      await fdb.collection('crm_data').doc(DEV_KEY).set({devices:{[id]:{name:CU.name, user:CU.username||'', at:new Date().toISOString()}}},{merge:true});
+      localStorage.setItem(DEV_REG,tag);
+    }catch(e){ console.warn('device register failed',e); }
+  }
+  const userName = un => { const u=(DB.get('users')||[]).find(x=>String(x.username||'').toLowerCase()===String(un||'').toLowerCase()); return u ? u.name : un; };
+  // Ek hi form-browser (fdev) se kitne ALAG mobile ke form aaye
+  function fdevCounts(){
+    const m=new Map();
+    _profiles.forEach(p=>{ const f=p.meta&&p.meta.fdev; if(!f) return; const mob=cleanMobile(p.mobile); (m.get(f)||m.set(f,new Set()).get(f)).add(mob); });
+    return m;
+  }
+  const dur = s => s==null ? '' : s<60 ? s+'s' : Math.floor(s/60)+'m '+(s%60)+'s';
+  // → {k, icon, t, tip, col, bad}
+  function whoFilled(p, fc){
+    const M=p.meta;
+    if(!M || typeof M!=='object' || !Object.keys(M).length) return {k:'old', icon:'', t:'', tip:'Filled before 18-Dec-2026 — not tracked', col:'#94a3b8', bad:false};
+    const dev=[M.mobile?'📱 Phone':'💻 Computer', M.os, M.br].filter(Boolean).join(' · ')+(M.secs!=null?' · took '+dur(M.secs):'');
+    if(M.crmUser) return {k:'rm', icon:'🚩', t:'CRM login: '+userName(M.crmUser), tip:`Filled in a browser where ${userName(M.crmUser)} was logged in to the CRM — probably not the client. ${dev}`, col:'#b91c1c', bad:true};
+    const d=M.dev && _devices[M.dev];
+    if(d) return {k:'rm', icon:'🚩', t:d.name+'’s CRM device', tip:`Filled on a phone / computer that ${d.name} uses for the CRM (logged out at that time). ${dev}`, col:'#b91c1c', bad:true};
+    const n=M.fdev && fc && fc.get(M.fdev) ? fc.get(M.fdev).size : 0;
+    if(n>1) return {k:'shared', icon:'⚠️', t:`Same device: ${n} clients`, tip:`The same phone / browser filled the forms of ${n} different clients. ${dev}`, col:'#c2600a', bad:true};
+    if(!M.mobile) return {k:'pc', icon:'💻', t:'Filled on a computer', tip:`Clients usually open the WhatsApp link on their phone. ${dev}`, col:'#b45309', bad:true};
+    return {k:'ok', icon:'📱', t:'Client’s phone', tip:`No CRM login or RM device found on this phone. ${dev}`, col:'#0f7a45', bad:false};
+  }
+  const whoBadge = w => w.icon ? `<span title="${esc(w.tip)}" style="font-size:.6rem;font-weight:800;color:${w.col};white-space:nowrap">${w.icon} ${esc(w.t)}</span>` : '';
+  // Toolbar me filter (index.html badle bina)
+  function ensureSrcFilter(){
+    if($('prof-src') || !$('prof-risk')) return;
+    const sel=document.createElement('select'); sel.id='prof-src'; sel.onchange=()=>render();
+    sel.style.cssText='padding:7px 8px;border:1px solid var(--border);border-radius:8px';
+    sel.innerHTML='<option value="">All — who filled</option><option value="bad">🚩 Check who filled (RM / computer / same device)</option><option value="rm">🚩 RM login / RM device</option><option value="ok">📱 Client’s phone</option>';
+    $('prof-risk').after(sel);
+  }
   function render(){
-    const list=rows();
+    ensureSrcFilter();
+    const fc=fdevCounts(), sf=($('prof-src')||{}).value||'';
+    const list=rows().map(r=>{ r.w=whoFilled(r.p,fc); return r; })
+      .filter(r=>!sf || (sf==='bad'?r.w.bad : sf==='rm'?r.w.k==='rm' : r.w.k===sf));
     const pend=(seeAll() ? _sends : _sends.filter(s=>{ if(String(s.by||'').trim().toLowerCase()===String(CU.name||'').trim().toLowerCase()) return true; const sg=s.seg==='equity'?'equity':'mf'; const c=sg==='equity'?eqClient(s.cid):mfClient(s.cid); return c && canSeeClient(c, sg); }))
       .filter(s=>!s.blank && !filledFor(s));
     const pc=$('prof-pending'); if(pc){ pc.textContent = pend.length ? `⏳ ${pend.length} sent, not filled yet` : ''; pc.style.cursor='pointer'; pc.title='Click — RM-wise sent / filled / pending'; pc.onclick=()=>PROF.summary(); }
@@ -296,7 +351,7 @@ window.PROF = (function(){
       const d=subDate(r.p);
       h+=`<tr style="cursor:pointer" onclick="PROF.detail(${i})">
         <td>${d?d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'—'}</td>
-        <td><b>${esc(r.p.name)}</b> ${r.p.ipoApply && r.p.ipoApply!=='No'?`<span title="IPO: ${esc(r.p.ipoApply)}${r.p.ipoAmount?' · '+esc(r.p.ipoAmount):''}${r.p.ipoAccounts?' · '+esc(r.p.ipoAccounts)+' accounts':''}" style="font-size:.55rem;font-weight:800;color:#7c3aed;background:#f3e8ff;border-radius:6px;padding:1px 5px">IPO</span> `:''}${r.p.eqInterest && r.p.eqInterest!=='No' && r.p.eqInterest!=='Only IPO'?`<span title="Share market: ${esc(r.p.eqInterest)}${r.p.eqStyle&&r.p.eqStyle.length?' · '+esc([].concat(r.p.eqStyle).join(', ')):''}" style="font-size:.7rem">📈</span> `:''}${r.e?'<span class="badge b-eq" style="font-size:.55rem">EQ</span>':''}${r.c?'<span class="badge b-mf" style="font-size:.55rem">MF</span>':''}${r.other?` <small style="color:#6d28d9;font-weight:700" title="Client is mapped to ${esc(r.other)} in the CRM — investment details are visible to them and Admin">🔒 ${esc(r.other)}</small>`:(r.c||r.e)?'':(r.p.blankForm?' <small style="color:#0f766e;font-weight:700" title="Blank form — not matched to CRM. Existing client? Open 👁️ → 🔗 Link to CRM Client">🆕 NEW</small>':' <small style="color:#b45309" title="Not matched to any client in CRM — open 👁️ → 🔗 Link to CRM Client">⚠️ not in CRM</small>')}</td>
+        <td><b>${esc(r.p.name)}</b>${r.w&&r.w.icon?`<br>${whoBadge(r.w)}`:''} ${r.p.ipoApply && r.p.ipoApply!=='No'?`<span title="IPO: ${esc(r.p.ipoApply)}${r.p.ipoAmount?' · '+esc(r.p.ipoAmount):''}${r.p.ipoAccounts?' · '+esc(r.p.ipoAccounts)+' accounts':''}" style="font-size:.55rem;font-weight:800;color:#7c3aed;background:#f3e8ff;border-radius:6px;padding:1px 5px">IPO</span> `:''}${r.p.eqInterest && r.p.eqInterest!=='No' && r.p.eqInterest!=='Only IPO'?`<span title="Share market: ${esc(r.p.eqInterest)}${r.p.eqStyle&&r.p.eqStyle.length?' · '+esc([].concat(r.p.eqStyle).join(', ')):''}" style="font-size:.7rem">📈</span> `:''}${r.e?'<span class="badge b-eq" style="font-size:.55rem">EQ</span>':''}${r.c?'<span class="badge b-mf" style="font-size:.55rem">MF</span>':''}${r.other?` <small style="color:#6d28d9;font-weight:700" title="Client is mapped to ${esc(r.other)} in the CRM — investment details are visible to them and Admin">🔒 ${esc(r.other)}</small>`:(r.c||r.e)?'':(r.p.blankForm?' <small style="color:#0f766e;font-weight:700" title="Blank form — not matched to CRM. Existing client? Open 👁️ → 🔗 Link to CRM Client">🆕 NEW</small>':' <small style="color:#b45309" title="Not matched to any client in CRM — open 👁️ → 🔗 Link to CRM Client">⚠️ not in CRM</small>')}</td>
         <td>${esc(r.p.mobile)}</td><td>${(()=>{ const R=rmOf(r); return `<b>${esc(R.main||'—')}</b>${R.sub.length?`<br><small style="color:var(--gray);white-space:nowrap" title="EQ = equity RM · 📤 = form sent by">${esc(R.sub.join(' · '))}</small>`:''}`; })()}</td>
         <td><b style="color:${riskC[r.p.riskProfile]||'var(--navy)'}">${esc(r.p.riskProfile||'—')}</b> <small>(${esc(r.p.riskScore??'')}/15)</small></td>
         <td>${esc(r.p.monthlySavings||'—')}</td><td>${esc([].concat(r.p.mode||[]).join(', ')||'—')}</td><td>${esc(r.p.sipAmount||'—')}</td>
@@ -314,7 +369,7 @@ window.PROF = (function(){
   function setStatus(t){ const el=$('prof-sync'); if(el) el.textContent=t||''; }
   async function open(full){
     $('profModal').classList.add('open');
-    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; } }
+    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; } }
     let afterClear=false; try{ afterClear=!localStorage.getItem(OK_MARK); }catch(_){}
     if(afterClear) full=true;   // 🧹 Clear Cache ke baad: list turant dikhao, peeche se poori fresh list
     if(_profiles.length){ render(); setStatus(full ? '🔄 Refreshing full list…' : '🔄 Checking for new profiles…'); }
@@ -406,6 +461,11 @@ window.PROF = (function(){
         ${box('At Send (SIP/MF/EQ)',r.s?money(r.s.sip)+' / '+money(r.s.aum)+' / '+(r.s.eq?money(r.s.eq):'—'):'—')}
       </div>
       <div style="font-size:.78rem;color:var(--gray);margin-bottom:8px">Mobile: <b>${esc(p.mobile)}</b> · RM: <b>${esc((()=>{ const R=rmOf(r); return [R.mf&&('MF: '+R.mf), R.eq&&('EQ: '+R.eq)].filter(Boolean).join(' · ') || R.main || '—'; })())}</b>${senderOf(r)?` · Form sent by: <b>${esc(senderOf(r))}</b>`:''} · Submitted: <b>${d?d.toLocaleString('en-IN'):'—'}</b></div>
+      ${(()=>{ const w=r.w||whoFilled(p,fdevCounts()); if(!w.icon) return `<div style="font-size:.72rem;color:var(--gray);margin-bottom:8px">🔎 Who filled: <b>not tracked</b> (form filled before 18-Dec-2026)</div>`;
+        const M=p.meta||{};
+        return `<div style="background:${w.bad?'#fef2f2':'#ecfdf5'};border:1px solid ${w.bad?'#fecaca':'#bbf7d0'};border-radius:8px;padding:7px 10px;margin-bottom:10px;font-size:.74rem">
+          <b style="color:${w.col}">🔎 Who filled: ${w.icon} ${esc(w.t)}</b><br><span style="color:#334155">${esc(w.tip)}</span>
+          <br><small style="color:var(--gray)">${esc([M.mobile?'Phone':'Computer', M.os, M.br, M.scr, M.secs!=null?'time taken '+dur(M.secs):'', M.ref?'opened from '+M.ref:''].filter(Boolean).join(' · '))}</small></div>`; })()}
       ${linkBox(i, r)}
       ${window.PLAN ? `<div style="text-align:right;margin:-4px 0 8px"><button class="btn" style="background:var(--navy);color:#f5d98a;border:none" onclick="PROF.plan(${i})">💡 Open Suggested Plan</button></div>` : ''}
       <div style="font-size:.7rem;font-weight:800;color:var(--gray);text-transform:uppercase;margin:4px 0 6px">Client's Answers</div>
@@ -519,7 +579,7 @@ window.PROF = (function(){
   }
   async function summary(){
     $('profSumModal').classList.add('open');
-    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; } }
+    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; } }
     renderSummary();
     if(!_loaded){ try{ await load(false); renderSummary(); }catch(e){ console.warn('summary load',e); } }
   }
@@ -623,13 +683,15 @@ window.PROF = (function(){
   }
   function box(l,v){ return `<div style="background:var(--bg);border-radius:10px;padding:8px 10px"><div style="font-size:.62rem;color:var(--gray);font-weight:700;text-transform:uppercase">${l}</div><div style="font-weight:800;color:var(--navy);font-size:.9rem">${esc(v)}</div></div>`; }
   function exportXlsx(){
-    const list=rows();
-    const cols=[{header:'Submitted',width:18},{header:'Client',width:26},{header:'Mobile',width:12},{header:'RM',width:12},{header:'EQ RM',width:12},{header:'Form Sent By',width:13},
+    const fc=fdevCounts();
+    const list=rows().map(r=>{ r.w=whoFilled(r.p,fc); return r; });
+    const cols=[{header:'Submitted',width:18},{header:'Client',width:26},{header:'Mobile',width:12},{header:'RM',width:12},{header:'EQ RM',width:12},{header:'Form Sent By',width:13},{header:'Who Filled (check)',width:26},{header:'Device',width:24},
       {header:'Current SIP (₹)',width:14,money:true},{header:'SIP Count',width:9,num:true},{header:'MF Invested (₹)',width:14,money:true},{header:'MF Value (₹)',width:14,money:true},{header:'Equity Value (₹)',width:14,money:true},
       {header:'SIP at Send (₹)',width:14,money:true},{header:'MF Value at Send (₹)',width:16,money:true},{header:'Sent On',width:12},
       {header:'Risk Score',width:9,num:true},{header:'Risk Profile',width:13}, ...LABELS.map(([,l])=>({header:l,width:18}))];
     const data=list.map(r=>{ const p=r.p, d=subDate(p);
       return [d?d.toLocaleString('en-IN'):'', p.name, p.mobile, rmOf(r).main, rmOf(r).eq||'', senderOf(r),
+        (r.w&&r.w.icon)?(r.w.icon+' '+r.w.t):'not tracked', p.meta?[p.meta.mobile?'Phone':'Computer',p.meta.os,p.meta.br,p.meta.secs!=null?dur(p.meta.secs):''].filter(Boolean).join(' · '):'',
         r.c?(+r.c.sip_amount||0):'', r.c?(+r.c.sip_count||0):'', r.c?investedOf(r.c):'', r.c?(+r.c.aum||0):'', r.e?eqVal(r.e):'',
         r.s?r.s.sip:'', r.s?r.s.aum:'', r.s?fmtDate(String(r.s.at).slice(0,10)):'',
         p.riskScore??'', p.riskProfile||'', ...LABELS.map(([k])=>Array.isArray(p[k])?p[k].join(', '):(p[k]||''))]; });
@@ -697,9 +759,10 @@ window.PROF = (function(){
       tries++;
       const ready = typeof CU!=='undefined' && CU && typeof fdb!=='undefined' && fdb && typeof DB!=='undefined' && (DB.get('mf_clients')||[]).length;
       if(!ready){ if(tries<60) setTimeout(tick,3000); return; }   // max ~3 min wait
+      registerDevice();
       let need=!_profiles.length;
       try{ if(!localStorage.getItem(OK_MARK)) need=true; }catch(_){}
-      if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; } }
+      if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; } }
       const go=()=>load(need).then(()=>{ if($('profModal')?.classList.contains('open')) render(); }).catch(e=>console.warn('profile prefetch failed',e));
       (window.requestIdleCallback ? requestIdleCallback(go,{timeout:8000}) : setTimeout(go,2000));
     };

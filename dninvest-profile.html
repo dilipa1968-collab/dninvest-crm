@@ -334,6 +334,27 @@ document.addEventListener("change", e=>{
   document.querySelectorAll(`input[name="${el.name}"]`).forEach(x=>{ if(x!==el && ((el.value===none) !== (x.value===none))) x.checked=false; });
 });
 const f = document.getElementById("f"), msg = document.getElementById("msg"), btn = document.getElementById("btn");
+
+/* ── 🔎 Kisne bhara? (18-Dec-2026) ─────────────────────────────────────
+   Form CRM ki hi website par hai, isliye is browser ki CRM jaankari dikhti hai:
+   • crmUser  — is browser me CRM login hai to uska USERNAME (password kabhi nahi)
+   • dev      — CRM is browser ko ek ID deta hai (dnv_device); RM ne logout karke bhara to bhi pakda jaaye
+   • fdev     — form khud bhi browser ko ID deta hai → ek hi phone se kai clients ke form = shak
+   • mobile / os / browser / screen / samay — client aam taur par WhatsApp link phone par kholta hai */
+const T0 = Date.now();
+function ls(k){ try{ return localStorage.getItem(k); }catch(_){ return null; } }
+function fillMeta(){
+  const ua = navigator.userAgent || "";
+  let crmUser = "";
+  try{ const sv = JSON.parse(ls("dninvest_session") || "null"); if (sv && sv.username) crmUser = String(sv.username); }catch(_){}
+  let fdev = ls("dnv_formdev");
+  if (!fdev){ fdev = "f" + Date.now().toString(36) + Math.random().toString(36).slice(2,8); try{ localStorage.setItem("dnv_formdev", fdev); }catch(_){} }
+  const os = /Android/i.test(ua) ? "Android" : /iPhone|iPad|iPod/i.test(ua) ? "iOS" : /Windows/i.test(ua) ? "Windows" : /Mac OS/i.test(ua) ? "Mac" : /Linux/i.test(ua) ? "Linux" : "Other";
+  const br = /WhatsApp/i.test(ua) ? "WhatsApp" : /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/i.test(ua) ? "Samsung" : /Chrome|CriOS/i.test(ua) ? "Chrome" : /Firefox|FxiOS/i.test(ua) ? "Firefox" : /Safari/i.test(ua) ? "Safari" : "Other";
+  return { crmUser, dev: ls("dnv_device") || "", fdev, mobile: /Android|iPhone|iPad|iPod|Mobile/i.test(ua),
+    os, br, scr: (screen.width||0) + "x" + (screen.height||0), ref: String(document.referrer||"").slice(0,120),
+    secs: Math.round((Date.now() - T0) / 1000), ua: ua.slice(0,220) };
+}
 // CRM se bheje gaye link me: cid (client id), rm, n (name), m (mobile), s (send id)
 const QS = new URLSearchParams(location.search);
 const rm = QS.get("rm") || "";
@@ -436,6 +457,7 @@ f.addEventListener("submit", async e => {
   data.sendId = sendId;
   data.seg = SEG;
   data.curInvested = HOLD.inv; data.curValue = HOLD.val; data.curSip = HOLD.sip; data.curSipCount = HOLD.sc; data.curEqValue = HOLD.eq;
+  try{ data.meta = fillMeta(); }catch(_){ data.meta = {}; }
 
   btn.disabled = true; btn.textContent = "Submitting...";
   let saved = false;
