@@ -32,6 +32,8 @@ window.PROF = (function(){
   const money = v => (v==null||v===''||isNaN(+v)) ? '—' : '₹'+(typeof fmtNum==='function'?fmtNum(+v):Math.round(+v).toLocaleString('en-IN'));
   let _profiles=[], _sends=[], _loaded=false, _deleted=new Set();
   let _devices={};   // CRM device ID → {name, user, at}  (crm_data/user_devices)
+  let _crmIps={};    // CRM jis internet (IP) par khula → {ip, names:{Rohit:at}}  (user_devices.ips) — office WiFi
+  let _rmPhones={};  // RM ka registered phone (form-browser ID) → {name, at, os, br}  (crm_data/rm_phones)
   // Manual link (20-Nov-2026): profile ka mobile CRM se alag ho → RM haath se jodta hai.
   // crm_data/profile_links → {links:{<profile mobile>:{cid,seg,by,at}}}. Mobile par key
   // hai, isliye client form dobara bhare (record overwrite ho) tab bhi link bana rehta hai.
@@ -164,7 +166,7 @@ window.PROF = (function(){
   function norm(d){ const o={...d}; o._ms=tsMs(d.submittedAt); delete o.submittedAt; return o; }
   function readCache(){ try{ const c=JSON.parse(localStorage.getItem(CACHE)||localStorage.getItem(OLD_CACHE)||'null'); return (c && Array.isArray(c.p)) ? c : null; }catch(_){ return null; } }
   function writeCache(){
-    const v=JSON.stringify({p:_profiles, s:_sends, l:_links, d:_devices, at:Date.now()});
+    const v=JSON.stringify({p:_profiles, s:_sends, l:_links, d:_devices, ip:_crmIps, rp:_rmPhones, at:Date.now()});
     try{ localStorage.setItem(CACHE, v); }
     catch(_){ try{ localStorage.setItem(CACHE, JSON.stringify({p:_profiles, s:[], l:_links, at:Date.now()})); }catch(__){ /* quota — memory me to hai */ } }
     try{ localStorage.removeItem(OLD_CACHE); }catch(_){}
@@ -190,6 +192,7 @@ window.PROF = (function(){
     const delP = T(fdb.collection('crm_data').doc('profile_deleted').get(),'Deleted-list').catch(()=>null);
     const lkP = T(fdb.collection('crm_data').doc(LINK_KEY).get(),'Links').catch(()=>null);
     const dvP = T(fdb.collection('crm_data').doc(DEV_KEY).get(),'Devices').catch(()=>null);
+    const rpP = T(fdb.collection('crm_data').doc(RMP_KEY).get(),'RM phones').catch(()=>null);
     let ps;
     try{ ps = await T(q.get(),'Profiles'); }
     catch(e){
@@ -198,8 +201,9 @@ window.PROF = (function(){
       // Fallback: bina orderBy (index/field ki dikkat ho to bhi chale) — sort browser me
       ps = await T(fdb.collection(COL).limit(1000).get(),'Profiles');
     }
-    const [sd, del, lk, dv] = await Promise.all([sendsP, delP, lkP, dvP]);
-    if(dv && dv.exists) _devices = dv.data().devices || {};
+    const [sd, del, lk, dv, rp] = await Promise.all([sendsP, delP, lkP, dvP, rpP]);
+    if(dv && dv.exists){ _devices = dv.data().devices || {}; _crmIps = dv.data().ips || {}; }
+    if(rp && rp.exists) _rmPhones = rp.data().phones || {};
     if(del && del.exists && Array.isArray(del.data().ids)) _deleted=new Set(del.data().ids);
     if(lk) _links = (lk.exists && lk.data().links) || {};
     const fresh=ps.docs.map(d=>norm({_id:d.id, ...d.data()}));
@@ -303,16 +307,26 @@ window.PROF = (function(){
   }
 
   // ══════ 🔎 Kisne bhara? (18-Dec-2026) ══════
-  const DEV_KEY='user_devices', DEV_LS='dnv_device', DEV_REG='dnv_device_reg';   // "dninvest_" se shuru nahi → Clear Cache nahi mitata
+  const DEV_KEY='user_devices', DEV_LS='dnv_device', DEV_REG='dnv_device_reg', RMP_KEY='rm_phones';
+  const ipKey = ip => String(ip||'').replace(/[^0-9a-fA-F]/g,'_');
+  // Is computer ka internet IP (api.ipify.org — form bhi yahi use karta hai, isliye dono match hote hain)
+  async function myIp(){
+    try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),6000);
+      const j=await (await fetch('https://api.ipify.org?format=json',{signal:ac.signal})).json(); return String(j.ip||''); }catch(_){ return ''; }
+  }   // "dninvest_" se shuru nahi → Clear Cache nahi mitata
   // CRM khulne par is browser ko ID do + Firestore me "ye kis RM ka device hai" (din me ek baar)
   async function registerDevice(){
     try{
       if(!CU || !CU.name || typeof fdb==='undefined' || !fdb) return;
       let id=localStorage.getItem(DEV_LS);
       if(!id){ id='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); localStorage.setItem(DEV_LS,id); }
-      const tag=today()+'|'+CU.name;
+      const ip=await myIp();
+      const tag=today()+'|'+CU.name+'|'+ip;
       if(localStorage.getItem(DEV_REG)===tag) return;
-      await fdb.collection('crm_data').doc(DEV_KEY).set({devices:{[id]:{name:CU.name, user:CU.username||'', at:new Date().toISOString()}}},{merge:true});
+      const at=new Date().toISOString(), upd={devices:{[id]:{name:CU.name, user:CU.username||'', at}}};
+      // 🏢 CRM jis internet par chalta hai (office WiFi) — us IP se bhara client form = shak
+      if(ip) upd.ips={[ipKey(ip)]:{ip, at, names:{[CU.name]:at}}};
+      await fdb.collection('crm_data').doc(DEV_KEY).set(upd,{merge:true});
       localStorage.setItem(DEV_REG,tag);
     }catch(e){ console.warn('device register failed',e); }
   }
@@ -330,8 +344,13 @@ window.PROF = (function(){
     if(!M || typeof M!=='object' || !Object.keys(M).length) return {k:'old', icon:'', t:'', tip:'Filled before 18-Dec-2026 — not tracked', col:'#94a3b8', bad:false};
     const dev=[M.mobile?'📱 Phone':'💻 Computer', M.os, M.br].filter(Boolean).join(' · ')+(M.secs!=null?' · took '+dur(M.secs):'');
     if(M.crmUser) return {k:'rm', icon:'🚩', t:'CRM login: '+userName(M.crmUser), tip:`Filled in a browser where ${userName(M.crmUser)} was logged in to the CRM — probably not the client. ${dev}`, col:'#b91c1c', bad:true};
+    const rp=M.rmPhone || (M.fdev && _rmPhones[M.fdev] && _rmPhones[M.fdev].name);
+    if(rp) return {k:'rm', icon:'🚩', t:rp+'’s phone', tip:`Filled on the phone that ${rp} registered as their own (📱 RM Phones). ${dev}`, col:'#b91c1c', bad:true};
     const d=M.dev && _devices[M.dev];
     if(d) return {k:'rm', icon:'🚩', t:d.name+'’s CRM device', tip:`Filled on a phone / computer that ${d.name} uses for the CRM (logged out at that time). ${dev}`, col:'#b91c1c', bad:true};
+    const oi=M.ip && _crmIps[ipKey(M.ip)];
+    if(oi){ const nm=Object.keys(oi.names||{}).slice(0,4).join(', ');
+      return {k:'office', icon:'🏢', t:'Office internet', tip:`Filled on the same internet (IP ${M.ip}) where the CRM is used${nm?' by '+nm:''} — usually the office WiFi, not the client’s home. ${dev}`, col:'#b91c1c', bad:true}; }
     const n=M.fdev && fc && fc.get(M.fdev) ? fc.get(M.fdev).size : 0;
     if(n>1) return {k:'shared', icon:'⚠️', t:`Same device: ${n} clients`, tip:`The same phone / browser filled the forms of ${n} different clients. ${dev}`, col:'#c2600a', bad:true};
     if(!M.mobile) return {k:'pc', icon:'💻', t:'Filled on a computer', tip:`Clients usually open the WhatsApp link on their phone. ${dev}`, col:'#b45309', bad:true};
@@ -343,14 +362,43 @@ window.PROF = (function(){
     if($('prof-src') || !$('prof-risk')) return;
     const sel=document.createElement('select'); sel.id='prof-src'; sel.onchange=()=>render();
     sel.style.cssText='padding:7px 8px;border:1px solid var(--border);border-radius:8px';
-    sel.innerHTML='<option value="">All — who filled</option><option value="bad">🚩 Check who filled (RM / computer / same device)</option><option value="rm">🚩 RM login / RM device</option><option value="ok">📱 Client’s phone</option>';
+    sel.innerHTML='<option value="">All — who filled</option><option value="bad">🚩 Check who filled (RM / computer / same device)</option><option value="rm">🚩 RM login / RM device / RM phone</option><option value="office">🏢 Office internet</option><option value="ok">📱 Client’s phone</option>';
     $('prof-risk').after(sel);
+    const bt=document.createElement('button'); bt.className='btn btn-outline'; bt.id='prof-rmp';
+    bt.style.cssText='border-color:#b91c1c;color:#b91c1c'; bt.textContent='📱 RM Phones';
+    bt.title='Register each RM’s own phone — forms filled on it will be flagged'; bt.onclick=()=>rmPhones();
+    sel.after(bt);
+  }
+  // ══════ 📱 RM Phones: har RM ka apna phone register (18-Dec-2026) ══════
+  const regLink = n => location.origin+location.pathname.replace(/[^/]*$/,'')+'dninvest-profile.html?rmreg='+encodeURIComponent(n);
+  function rmPhones(){
+    let m=$('profRmpModal');
+    if(!m){ m=document.createElement('div'); m.id='profRmpModal'; m.className='modal-overlay';
+      m.onclick=e=>{ if(e.target===m) closeModal('profRmpModal'); };
+      m.innerHTML='<div class="modal" style="width:min(760px,96vw);max-width:96vw"><div class="modal-hdr"><h3>📱 RM Phones</h3><button class="modal-close" onclick="closeModal(\'profRmpModal\')">×</button></div><div class="modal-body" id="profRmpBody"></div></div>';
+      document.body.appendChild(m); }
+    const me=String(CU.name||'').trim();
+    const users=(DB.get('users')||[]).filter(u=>u.active!==false && u.name && u.role!=='admin').map(u=>u.name);
+    const names = seeAll() ? [...new Set(users)].sort() : [me];
+    const reg={}; Object.values(_rmPhones).forEach(v=>{ if(v&&v.name){ (reg[v.name]=reg[v.name]||[]).push(v); } });
+    const rowsH=names.map(n=>{
+      const r=(reg[n]||[]).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+      const st=r.length ? `<span style="color:#0f7a45;font-weight:700">✅ ${r.length} app${r.length>1?'s':''}</span><br><small style="color:var(--gray)">${esc(r.map(x=>[x.os,x.br].filter(Boolean).join(' ')).join(' · '))} · last ${esc(String(r[0].at||'').slice(0,10))}</small>` : '<span style="color:#b45309;font-weight:700">⏳ Not registered</span>';
+      const L=regLink(n), txt='Open this link on YOUR OWN phone once (from WhatsApp, and once in Chrome) to register it as '+n+'’s phone:\n'+L;
+      return `<tr style="border-top:1px solid var(--border)"><td style="padding:8px"><b>${esc(n)}</b></td><td style="padding:8px">${st}</td><td style="padding:8px;white-space:nowrap">
+        <a class="btn btn-outline" style="border-color:#16a34a;color:#16a34a;text-decoration:none" target="_blank" href="https://wa.me/?text=${encodeURIComponent(txt)}">💬 WhatsApp</a>
+        <button class="btn btn-outline" onclick='navigator.clipboard.writeText(${esc(JSON.stringify(L))}).then(()=>toast("Link copied"))'>🔗 Copy</button></td></tr>`;
+    }).join('');
+    $('profRmpBody').innerHTML=`<p style="font-size:.8rem;color:#334155;margin-bottom:10px">Each RM opens <b>their own link</b> on <b>their own phone</b> — once from WhatsApp and once in Chrome. After that, any client form filled on that phone shows <b style="color:#b91c1c">🚩 &lt;RM&gt;’s phone</b>.<br>
+      <span style="color:var(--gray)">🏢 Office internet is found automatically — the CRM remembers the internet it is opened on, and forms filled on that same internet (office WiFi) are flagged.</span></p>
+      <table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:6px 8px">RM</th><th style="text-align:left;padding:6px 8px">Phone registered?</th><th style="text-align:left;padding:6px 8px">Send link</th></tr></thead><tbody>${rowsH}</tbody></table>`;
+    $('profRmpModal').classList.add('open');
   }
   function render(){
     ensureSrcFilter();
     const fc=fdevCounts(), sf=($('prof-src')||{}).value||'';
     const list=rows().map(r=>{ r.w=whoFilled(r.p,fc); return r; })
-      .filter(r=>!sf || (sf==='bad'?r.w.bad : sf==='rm'?r.w.k==='rm' : r.w.k===sf));
+      .filter(r=>!sf || (sf==='bad'?r.w.bad : r.w.k===sf));
     const pend=(seeAll() ? _sends : _sends.filter(s=>{ if(String(s.by||'').trim().toLowerCase()===String(CU.name||'').trim().toLowerCase()) return true; const sg=s.seg==='equity'?'equity':'mf'; const c=sg==='equity'?eqClient(s.cid):mfClient(s.cid); return c && canSeeClient(c, sg); }))
       .filter(s=>!s.blank && !filledFor(s));
     const pc=$('prof-pending'); if(pc){ pc.textContent = pend.length ? `⏳ ${pend.length} sent, not filled yet` : ''; pc.style.cursor='pointer'; pc.title='Click — RM-wise sent / filled / pending'; pc.onclick=()=>PROF.summary(); }
@@ -381,7 +429,7 @@ window.PROF = (function(){
   function setStatus(t){ const el=$('prof-sync'); if(el) el.textContent=t||''; }
   async function open(full){
     $('profModal').classList.add('open');
-    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; } }
+    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; _crmIps=c.ip||{}; _rmPhones=c.rp||{}; } }
     let afterClear=false; try{ afterClear=!localStorage.getItem(OK_MARK); }catch(_){}
     if(afterClear) full=true;   // 🧹 Clear Cache ke baad: list turant dikhao, peeche se poori fresh list
     if(_profiles.length){ render(); setStatus(full ? '🔄 Refreshing full list…' : '🔄 Checking for new profiles…'); }
@@ -591,7 +639,7 @@ window.PROF = (function(){
   }
   async function summary(){
     $('profSumModal').classList.add('open');
-    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; } }
+    if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; _crmIps=c.ip||{}; _rmPhones=c.rp||{}; } }
     renderSummary();
     if(!_loaded){ try{ await load(false); renderSummary(); }catch(e){ console.warn('summary load',e); } }
   }
@@ -779,11 +827,11 @@ window.PROF = (function(){
       registerDevice();
       let need=!_profiles.length;
       try{ if(!localStorage.getItem(OK_MARK)) need=true; }catch(_){}
-      if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; } }
+      if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; _crmIps=c.ip||{}; _rmPhones=c.rp||{}; } }
       const go=()=>load(need).then(()=>{ if($('profModal')?.classList.contains('open')) render(); }).catch(e=>console.warn('profile prefetch failed',e));
       (window.requestIdleCallback ? requestIdleCallback(go,{timeout:8000}) : setTimeout(go,2000));
     };
     setTimeout(tick,4000);
   })();
-  return { send, open, openFor, render, detail, exportXlsx, menuHtml, del, blank, linkSearch, link, unlink, summary, sumRange, sumToggle, plan, openById };
+  return { rmPhones, send, open, openFor, render, detail, exportXlsx, menuHtml, del, blank, linkSearch, link, unlink, summary, sumRange, sumToggle, plan, openById };
 })();

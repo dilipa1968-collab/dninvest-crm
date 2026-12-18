@@ -420,6 +420,13 @@ const f = document.getElementById("f"), msg = document.getElementById("msg"), bt
    • mobile / os / browser / screen / samay — client aam taur par WhatsApp link phone par kholta hai */
 const T0 = Date.now();
 function ls(k){ try{ return localStorage.getItem(k); }catch(_){ return null; } }
+// 🌐 Internet ka IP (office WiFi pakadne ke liye) — page khulte hi peeche se, submit nahi rukta
+let NET_IP = "";
+try{
+  const ac = window.AbortController ? new AbortController() : null;
+  if (ac) setTimeout(()=>ac.abort(), 6000);
+  fetch("https://api.ipify.org?format=json", ac ? {signal:ac.signal} : {}).then(r=>r.json()).then(j=>{ NET_IP = String(j.ip||""); }).catch(()=>{});
+}catch(_){}
 function fillMeta(){
   const ua = navigator.userAgent || "";
   let crmUser = "";
@@ -428,7 +435,7 @@ function fillMeta(){
   if (!fdev){ fdev = "f" + Date.now().toString(36) + Math.random().toString(36).slice(2,8); try{ localStorage.setItem("dnv_formdev", fdev); }catch(_){} }
   const os = /Android/i.test(ua) ? "Android" : /iPhone|iPad|iPod/i.test(ua) ? "iOS" : /Windows/i.test(ua) ? "Windows" : /Mac OS/i.test(ua) ? "Mac" : /Linux/i.test(ua) ? "Linux" : "Other";
   const br = /WhatsApp/i.test(ua) ? "WhatsApp" : /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/i.test(ua) ? "Samsung" : /Chrome|CriOS/i.test(ua) ? "Chrome" : /Firefox|FxiOS/i.test(ua) ? "Firefox" : /Safari/i.test(ua) ? "Safari" : "Other";
-  return { crmUser, dev: ls("dnv_device") || "", fdev, mobile: /Android|iPhone|iPad|iPod|Mobile/i.test(ua),
+  return { crmUser, dev: ls("dnv_device") || "", fdev, ip: NET_IP, rmPhone: ls("dnv_rmphone") || "", mobile: /Android|iPhone|iPad|iPod|Mobile/i.test(ua),
     os, br, scr: (screen.width||0) + "x" + (screen.height||0), ref: String(document.referrer||"").slice(0,120),
     secs: Math.round((Date.now() - T0) / 1000), ua: ua.slice(0,220) };
 }
@@ -440,6 +447,26 @@ const sendId = QS.get("s") || "";
 // Client ki maujooda investment (CRM link se) — sirf dikhane ke liye + submission me save
 const HOLD = { inv:+QS.get("inv")||0, val:+QS.get("val")||0, sip:+QS.get("sip")||0, sc:+QS.get("sc")||0, eq:+QS.get("eq")||0 };
 const SEG = QS.get("seg")==="eq" ? "eq" : "mf";
+
+/* 📱 RM phone register (18-Dec-2026): CRM → Client Profiles → "📱 RM Phones" se RM ko link milta hai
+   (…/dninvest-profile.html?rmreg=Rohit). RM use APNE phone par kholta hai → ye phone "Rohit ka phone"
+   ban jaata hai. Iske baad is phone se bhara har client form CRM me "🚩 Rohit's phone" dikhega. */
+const RMREG = (QS.get("rmreg") || "").trim().slice(0,40);
+if (RMREG) {
+  try{ localStorage.setItem("dnv_rmphone", RMREG); }catch(_){}
+  let regId = ""; try{ regId = fillMeta().fdev; }catch(_){}
+  const ua = navigator.userAgent || "";
+  try{
+    if (db) db.collection("crm_data").doc("rm_phones").set({phones:{[regId]:{name:RMREG, at:new Date().toISOString(),
+      os: /Android/i.test(ua)?"Android":/iPhone|iPad/i.test(ua)?"iOS":"Other", br: /WhatsApp/i.test(ua)?"WhatsApp":/SamsungBrowser/i.test(ua)?"Samsung":/CriOS|Chrome/i.test(ua)?"Chrome":/Safari/i.test(ua)?"Safari":"Other"}}},{merge:true}).catch(()=>{});
+  }catch(_){}
+  document.getElementById("formView").innerHTML =
+    '<div class="card" style="text-align:center;padding:28px 16px;border-top:4px solid #2fd07f">'+
+    '<div style="font-size:46px">📱✅</div><h3 style="margin:10px 0 6px;font-size:21px;color:#8ff0bd">Phone registered</h3>'+
+    '<p style="font-size:15px;font-weight:600">This phone is now registered as <b style="color:#ffe08a">'+RMREG.replace(/[<>&"]/g,"")+'’s phone</b>.</p>'+
+    '<p style="font-size:13.5px;color:#cfcfcf;margin-top:10px">Also open this same link once from <b>WhatsApp</b> and once in <b>Chrome</b> on this phone — each app keeps its own memory.</p>'+
+    '<p class="hi" style="margin-top:10px">यह फ़ोन अब '+RMREG.replace(/[<>&"]/g,"")+' के फ़ोन के रूप में दर्ज हो गया है। इसी लिंक को इस फ़ोन पर WhatsApp से और Chrome में भी एक बार खोलें।</p></div>';
+}
 (function showHoldings(){
   const hasMf = !!(HOLD.inv || HOLD.val || HOLD.sip);
   if (!hasMf && !HOLD.eq) return;
