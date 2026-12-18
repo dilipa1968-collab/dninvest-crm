@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-12-16-v3';
+  const APP_VERSION = '2026-12-18-v1';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -1674,6 +1674,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="H">🟣 H — HNI</option>
             <option value="MH">🟢🟣 M+H — Both</option>
             <option value="NONE">⬜ Not MF Client</option></select>
+          <select onchange="PBX.pbxFilterChanged()" id="eq-pbx" title="Last Call ke paas wale PBX icon (✅ 👪 🟠 ❌ ❔) se filter — sirf jin clients ki Last Call Date ki PBX file upload hui hai" style="display:none;background:#F5FBFE;border:1px solid #A5D8EA;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">📞 PBX Status</option>
+            <option value="ok">✅ Verified — call mili</option>
+            <option value="fam">👪 Family member se baat</option>
+            <option value="try">🟠 Sirf missed / failed</option>
+            <option value="bad">❌ PBX me call nahi</option>
+            <option value="late">❔ Abhi verify nahi</option>
+            <option value="none">⬜ PBX file nahi / Last Call khaali</option></select>
           <div class="filter-sep"></div>
           <select onchange="changePageSize('eq',this.value)" id="eq-pagesize" style="max-width:98px;background:#FBF9FE;border:1px solid #D8C2F0;color:#1F2937;font-weight:500">
             <option value="50">50 / page</option>
@@ -3526,7 +3533,7 @@ setInterval(function(){
   });
 },1200);
 </script>
-<script src="dninvest-pbx.js?v=2026-12-17-v17"></script>
+<script src="dninvest-pbx.js?v=2026-12-18-v1"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">

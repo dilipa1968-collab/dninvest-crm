@@ -196,6 +196,7 @@ window.PBX = (function(){
   setInterval(()=>{
     const ok=canUse(), see=canSee();
     [['pbxImportBtn',ok],['pbxVerifyBtn',see]].forEach(([id,v])=>{ const b=$(id), want=v?'inline-flex':'none'; if(b && b.style.display!==want) b.style.display=want; });
+    { const f=$('eq-pbx'), want=see?'':'none'; if(f && f.style.display!==want){ f.style.display=want; if(!see && f.value){ f.value=''; } } }
     if(see){ startObservers(); if(!rmMapLoaded && !rmMapPromise) loadRmMap(); }
   }, 1500);
 
@@ -907,6 +908,7 @@ window.PBX = (function(){
   function dropArch(key){ Object.keys(archMem).forEach(k=>{ if(k.startsWith(key+'|')) delete archMem[k]; }); }
   // naya data aaya — khuli screen chupchap dobara banao
   function onArchUpdate(){
+    if(pbxFilterOn()){ try{ renderEqTable(); }catch(_){} }
     decorateSoon('eq-table','equity');
     if(myRm()) setTimeout(checkShort, 1500);
     const mod=$('pbxVerModal');
@@ -1579,6 +1581,72 @@ window.PBX = (function(){
 
   // viewClient (dninvest-app-1.js) ko wrap karke PBX section jodte hain —
   // app-1.js me koi badlav nahi chahiye.
+  /* ── 3) Equity table filter — PBX status (18-Dec-2026, Dilip) ───────────
+     "Last Call" ke paas jo ✅ / 👪 / 🟠 / ❌ / ❔ icon hai, usi se clients
+     filter karo. Dropdown: #eq-pbx (index.html, Badges ke bagal me).
+     CRM ke column-filter (CF.applyEq) ko wrap kiya hai — isliye client count,
+     pagination aur Export sab isi filter ko maante hain; app-1/app-2 me koi
+     badlav nahi. Jis mahine ka PBX data abhi load nahi hua, wo pehle load
+     hota hai aur phir list apne-aap dobara banti hai. */
+  const pbxFilterOn = () => { const f=$('eq-pbx'); return !!(f && f.value && canSee()); };
+  let pbxMonthsP=null, pbxMonthsAt=0, pfLoading=false;
+  function pbxMonthSet(){
+    if(!pbxMonthsP || Date.now()-pbxMonthsAt>300000){
+      pbxMonthsAt=Date.now();
+      pbxMonthsP=(async()=>{ try{ await window.waitForFdb(8000); const l=await DB.listLogMonths(KEY); return new Set((l||[]).map(x=>x.month)); }catch(e){ return null; } })();
+    }
+    return pbxMonthsP;
+  }
+  function pbxStatusOf(c, logs){
+    const d=String(c.last_call_date||'').slice(0,10);
+    if(!d) return 'none';
+    const idx=idxFor(d); if(!idx) return null;            // data abhi load nahi
+    const v=withFamily(verify('equity',c,d,logs[c.id+'|'+d]), idx, d, famFromLogs(logs.__fam[c.id+'|'+d]));
+    return v.k;
+  }
+  function filterEqData(data){
+    const sel=$('eq-pbx'); const f=sel?sel.value:'';
+    if(!f || !canSee() || !Array.isArray(data)) return data;
+    const logs=latestLogTs(), need=new Set();
+    const out=data.filter(c=>{
+      const k=pbxStatusOf(c,logs);
+      if(k===null){ need.add(String(c.last_call_date).slice(0,7)); return false; }
+      return k===f;
+    });
+    if(sel){ sel.style.boxShadow='0 0 0 2px '+((VI[f]||{}).col||'#0891b2'); sel.style.fontWeight='700'; }
+    if(need.size && !pfLoading){
+      pfLoading=true;
+      const rc=$('eq-count'); if(rc) rc.textContent='⏳ PBX data load ho raha hai…';
+      pbxMonthSet().then(set=>{
+        const ms=[...need];
+        // jis mahine ka PBX data hai hi nahi, use khaali maan lo (baar-baar fetch na ho)
+        if(set) ms.filter(m=>!set.has(m)).forEach(m=>{ if(!monthCache[m]) monthCache[m]={at:Date.now(), idx:buildIdx([])}; });
+        return Promise.all(ms.filter(m=>!set || set.has(m)).map(m=>getMonth(m)));
+      }).catch(e=>console.log('pbx filter load err',e))
+        .then(()=>{ pfLoading=false; if(pbxFilterOn()){ try{ filterEq(); }catch(_){} } });
+    }
+    return out;
+  }
+  function pbxFilterChanged(){
+    const sel=$('eq-pbx'); if(sel && !sel.value){ sel.style.boxShadow=''; sel.style.fontWeight=''; }
+    try{ filterEq(); }catch(_){}
+  }
+  function hookEqFilter(){
+    if(typeof CF==='undefined' || !CF || typeof CF.applyEq!=='function') return false;
+    if(CF.applyEq.__pbx) return true;
+    const orig=CF.applyEq;
+    const wrapped=function(){ return filterEqData(orig.apply(this,arguments)); };
+    wrapped.__pbx=true; CF.applyEq=wrapped;
+    // ✕ Reset button PBX filter bhi saaf kare
+    if(typeof window.resetFilters==='function' && !window.resetFilters.__pbx){
+      const or=window.resetFilters;
+      const rw=function(t){ if(t==='eq'){ const f=$('eq-pbx'); if(f){ f.value=''; f.style.boxShadow=''; f.style.fontWeight=''; } } return or.apply(this,arguments); };
+      rw.__pbx=true; window.resetFilters=rw;
+    }
+    return true;
+  }
+  if(!hookEqFilter()){ const t=setInterval(()=>{ if(hookEqFilter()) clearInterval(t); },500); setTimeout(()=>clearInterval(t),20000); }
+
   function hookViewClient(){
     if(typeof window.viewClient!=='function' || window.viewClient.__pbx) return false;
     const orig=window.viewClient;
@@ -1601,7 +1669,7 @@ window.PBX = (function(){
   }
   if(!hookViewClient()){ const t=setInterval(()=>{ if(hookViewClient()) clearInterval(t); },500); setTimeout(()=>clearInterval(t),20000); }
 
-  return {open,handleFile,doImport,setAgent,exportUnmatched,loadHistory,
+  return {open,handleFile,doImport,setAgent,exportUnmatched,loadHistory,pbxFilterChanged,_filterEqData:filterEqData,
           openVerify,runVerify,renderVerify,exportVerify,setTab,handleOrderFile,pick,_checkShort:checkShort,
           _pick:()=>$('pbx-file').click(),
           _tab:t=>{ pvTab=t; pvAll=false; renderList(); },
