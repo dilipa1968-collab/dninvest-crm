@@ -82,6 +82,9 @@ window.PBX = (function(){
   const isExcl = n => VERIFY_EXCLUDE.includes(String(n||'').trim().toUpperCase());
   // PBX agent ka naam alag, CRM me RM alag — same insaan (YOGENDRA = Raju)
   const DEFAULT_ALIAS = {YOGENDRA:'Raju'};
+  // 18-Dec-2026 (Dilip): TRUNK1 / TRUNK2 naam DONO office me hain → RM line ke
+  // PHONE NUMBER (aakhri 7 digit) se pehchano, TRUNK naam se nahi.
+  const DEFAULT_LINES = {'2320382':'Rohit', '2420403':'Riya', '2423015':'Khokhan', '2320019':'Puja'};
   // 16-Dec-2026: Call Verification har RM ko dikhe — par sirf APNE clients.
   // Admin / Back Office = sab RMs. Megha / Anjali (back office, mobile calls) ko nahi.
   const canSee = () => { const u=cur(); return !!u && (canUse() || !isExcl(u.name)); };
@@ -102,7 +105,9 @@ window.PBX = (function(){
   const sleep = ms => new Promise(r=>setTimeout(r,ms));
   const $ = id => document.getElementById(id);
   // PBX line: "TRUNK4-06572320547" → "TRUNK4"; POST_TRADE_PLAY = system auto call
-  const lineLabel = t => { t=String(t||'').trim(); if(!t) return ''; if(/post_trade/i.test(t)) return 'POST_TRADE_PLAY'; const m=t.match(/^(TRUNK\s*\d+)/i); return m ? m[1].replace(/\s+/g,'').toUpperCase() : t.toUpperCase(); };
+  // "TRUNK1-06572320019" → "TRUNK1-2320019" (number saath — dono office ke TRUNK1 alag rahein)
+  const lineLabel = t => { t=String(t||'').trim(); if(!t) return ''; if(/post_trade/i.test(t)) return 'POST_TRADE_PLAY'; const m=t.match(/^(TRUNK\s*\d+)/i); if(!m) return t.toUpperCase(); const n=(t.match(/-(\d{6,})/)||[])[1]; return m[1].replace(/\s+/g,'').toUpperCase()+(n?'-'+n.slice(-7):''); };
+  const lineNum7 = v => { const m=String(v||'').match(/(\d{7,})/); return m ? m[1].slice(-7) : ''; };
   const isLine = a => !!a && !/^[A-Z][A-Z .]*$/.test(String(a).toUpperCase().trim());   // TRUNK4 = line, BHARAT = naam
   const lineNo = t => { const m=String(t||'').match(/-(\d{6,})/); return m?m[1]:''; };
   const realId = e => /^\d+$/.test(String((e&&e.call_id)||''));
@@ -602,7 +607,10 @@ window.PBX = (function(){
     if(!agent) return '';
     if(rmMap[agent]) return rmMap[agent];          // pehle se chuna hua naam
     if(DEFAULT_ALIAS[agent.toUpperCase().trim()]) return DEFAULT_ALIAS[agent.toUpperCase().trim()];
-    if(isLine(agent)) return lineHint[agent] ? lineHint[agent].name : '';   // line (TRUNK4) — sirf purani calls se suggestion
+    if(isLine(agent)){                                   // line — pehle fixed number list, phir purani calls se suggestion
+      const n=lineNum7(agent); if(n && DEFAULT_LINES[n]) return canonUser(DEFAULT_LINES[n]);
+      return lineHint[agent] ? lineHint[agent].name : '';
+    }
     const users=(DB.get('users')||[]).filter(u=>u.active!==false && u.role!=='admin');
     const A=agent.toUpperCase().trim();
     const loose=s=>String(s||'').toUpperCase().replace(/[^A-Z]/g,'').replace(/OO/g,'U').replace(/EE/g,'I').replace(/(.)\1+/g,'$1');
@@ -687,7 +695,7 @@ window.PBX = (function(){
         else if(a==='—'){ label='No agent name'; sel='<i style="color:#64748b">Client’s RM</i>'; }
         else {
           const cu=autoUser(a), ln=isLine(a), hint=ln&&lineHint[a]&&lineHint[a].name===cu;
-          label = ln ? `Line ${esc(a)}${lineNo(s.trunk)?` <small style="color:#64748b;font-weight:500">${esc(lineNo(s.trunk))}</small>`:''}` : esc(a);
+          label = ln ? `Line ${esc(a.split('-')[0])}${lineNo(s.trunk)?` <small style="color:#64748b;font-weight:500">${esc(lineNo(s.trunk))}</small>`:''}` : esc(a);
           sel=`<select class="pbx-sel ${cu?'':'warn'}" data-agent="${esc(a)}" onchange="PBX.setAgent(this)">
              <option value="">${ln?'Client’s RM (auto)':`Keep as “${esc(a)}”`}</option>${users.map(n=>`<option ${n===cu?'selected':''}>${esc(n)}</option>`).join('')}</select>${hint?`<div style="font-size:.7rem;color:#0f7a45;margin-top:2px">✓ suggested from ${nf(lineHint[a].n)} earlier calls (${lineHint[a].pct}% match)</div>`:''}`;
         }
@@ -957,11 +965,21 @@ window.PBX = (function(){
   const userFor = a => { if(Date.now()-_ufAt>30000){ Object.keys(_uf).forEach(k=>delete _uf[k]); _ufAt=Date.now(); } if(!(a in _uf)) _uf[a]=autoUser(a)||''; return _uf[a]; };
   let _eqAt=0, _eqById={};
   const eqById = () => { if(Date.now()-_eqAt>5000){ _eqById={}; (DB.get('eq_clients')||[]).forEach(c=>_eqById[c.id]=c); _eqAt=Date.now(); } return _eqById; };
+  const canonUser = n => { const u=(DB.get('users')||[]).find(x=>String(x.name||'').trim().toUpperCase()===String(n).toUpperCase()); return u ? u.name : (userFor(String(n).toUpperCase()) || n); };
   const agentName = e => {
     if(isSys(e)) return '🤖 Post-trade';
     const a=String(e.agent||'').toUpperCase().trim();
+    if(a && !isLine(a)){
+      if(rmMap[a]||DEFAULT_ALIAS[a]) return rmMap[a]||DEFAULT_ALIAS[a];
+      return userFor(a) || e.by || e.agent;                        // POOJA → Puja (CRM ka naam)
+    }
+    // line: (1) is number wali line ki chuni hui mapping  (2) fixed number list
+    //       (3) purani "TRUNK1" (bina number) mapping  (4) client ka RM
+    const key = e.trunk ? lineLabel(e.trunk) : a;
+    if(key && rmMap[key]) return rmMap[key];
+    const n = lineNum7(e.trunk) || lineNum7(a);
+    if(n && DEFAULT_LINES[n]) return canonUser(DEFAULT_LINES[n]);
     if(a && (rmMap[a]||DEFAULT_ALIAS[a])) return rmMap[a]||DEFAULT_ALIAS[a];
-    if(a && !isLine(a)) return userFor(a) || e.by || e.agent;      // POOJA → Puja (CRM ka naam)
     if(e.by && !isLine(e.by)) return e.by;
     // line (TRUNK4) bina mapping / agent hi nahi → client ka apna RM
     const k=(e.client_keys||[]).find(x=>String(x).startsWith('equity|')); const c=k && eqById()[k.slice(7)];
