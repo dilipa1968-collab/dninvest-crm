@@ -306,6 +306,39 @@ window.PROF = (function(){
       });
   }
 
+  // ══════ 📋 List badge (20-Dec-2026): Equity / MF list me naam ke paas "profile bhari hai" ══════
+  // Profile ka client (cid / link / mobile se — pairForProfile) + uska twin (Equity ⇄ MF) dono par badge.
+  let _bmap=null, _bkey='';
+  function badgeMap(){
+    const key=_profiles.length+'|'+(_profiles[0]?(_profiles[0]._id+(_profiles[0]._ms||'')):'')+'|'+Object.keys(_links).length+'|'+(DB.get('eq_clients')||[]).length+'|'+(DB.get('mf_clients')||[]).length;
+    if(_bmap && key===_bkey) return _bmap;
+    const m={eq:new Map(), mf:new Map()}, seen=new Set();
+    _profiles.forEach(p=>{                       // naya → purana (sorted)
+      const k=cleanMobile(p.mobile)||('id:'+p._id); if(seen.has(k)) return; seen.add(k);
+      let pr; try{ pr=pairForProfile(p); }catch(_){ return; }
+      if(pr.eq && !m.eq.has(pr.eq.id)) m.eq.set(pr.eq.id,p);
+      if(pr.mf && !m.mf.has(pr.mf.id)) m.mf.set(pr.mf.id,p);
+    });
+    _bmap=m; _bkey=key; return m;
+  }
+  function badge(c, seg){
+    try{
+      if(!c || !_profiles.length) return '';
+      const p=badgeMap()[seg==='equity'?'eq':'mf'].get(c.id); if(!p) return '';
+      const d=subDate(p), ds=d?d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'';
+      const col={Conservative:'#0369a1',Moderate:'#b45309',Aggressive:'#b91c1c'}[p.riskProfile]||'#0e7490';
+      const tip=`Profile filled${ds?' on '+ds:''}${p.riskProfile?' · '+p.riskProfile+(p.riskScore!=null?' ('+p.riskScore+'/15)':''):''} — click to view`;
+      return `<span class="badge-tip" data-tip="${esc(tip)}" onclick="event.stopPropagation();PROF.openFor('${esc(c.id)}','${seg==='equity'?'equity':'mf'}')" style="margin-left:4px;font-size:.62rem;background:#ecfeff;color:${col};border:1px solid ${col};border-radius:4px;padding:0 4px;font-weight:800;vertical-align:middle;cursor:pointer;white-space:nowrap">📋 ${esc((p.riskProfile||'Profile').slice(0,4).toUpperCase())}</span>`;
+    }catch(_){ return ''; }
+  }
+  // Profiles load hone ke baad, badge badle hon to khuli list dobara banao
+  function refreshLists(before){
+    const after=_bkey; badgeMap();
+    if(before===_bkey && after===_bkey) return;
+    try{ const eq=document.getElementById('page-eq-clients'); if(typeof renderEqTable==='function' && eq && eq.offsetParent!==null) renderEqTable(); }catch(_){}
+    try{ const mf=document.getElementById('page-mf-clients'); if(typeof renderMfTable==='function' && mf && mf.offsetParent!==null) renderMfTable(); }catch(_){}
+  }
+
   // ══════ 🔎 Kisne bhara? (18-Dec-2026) ══════
   const DEV_KEY='user_devices', DEV_LS='dnv_device', DEV_REG='dnv_device_reg', RMP_KEY='rm_phones';
   const ipKey = ip => String(ip||'').replace(/[^0-9a-fA-F]/g,'_');
@@ -828,10 +861,11 @@ window.PROF = (function(){
       let need=!_profiles.length;
       try{ if(!localStorage.getItem(OK_MARK)) need=true; }catch(_){}
       if(!_profiles.length){ const c=readCache(); if(c){ _profiles=c.p; _sends=c.s||[]; _links=c.l||{}; _devices=c.d||{}; _crmIps=c.ip||{}; _rmPhones=c.rp||{}; } }
-      const go=()=>load(need).then(()=>{ if($('profModal')?.classList.contains('open')) render(); }).catch(e=>console.warn('profile prefetch failed',e));
+      refreshLists('');                          // cache se turant badge
+      const go=()=>{ const b=_bkey; return load(need).then(()=>{ refreshLists(b); if($('profModal')?.classList.contains('open')) render(); }).catch(e=>console.warn('profile prefetch failed',e)); };
       (window.requestIdleCallback ? requestIdleCallback(go,{timeout:8000}) : setTimeout(go,2000));
     };
     setTimeout(tick,4000);
   })();
-  return { rmPhones, send, open, openFor, render, detail, exportXlsx, menuHtml, del, blank, linkSearch, link, unlink, summary, sumRange, sumToggle, plan, openById };
+  return { badge, rmPhones, send, open, openFor, render, detail, exportXlsx, menuHtml, del, blank, linkSearch, link, unlink, summary, sumRange, sumToggle, plan, openById };
 })();
