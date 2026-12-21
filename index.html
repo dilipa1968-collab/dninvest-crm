@@ -1927,6 +1927,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
                 <option value="SIP Pause">SIP Pause</option>
                 <option value="Transfer In">Transfer In</option>
                 <option value="Transfer Out">Transfer Out</option>
+                <optgroup label="🏦 Bonds">
+                  <option value="Bond Buy">Bond Buy</option>
+                  <option value="Bond Sell">Bond Sell</option>
+                  <option value="Bond Maturity">Bond Maturity</option>
+                  <option value="Bond Interest">Bond Interest</option>
+                </optgroup>
               </select>
             </div>
             <div class="form-field" style="min-width:160px">
@@ -1975,9 +1981,17 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
               <button class="btn btn-success" onclick="saveMfTxnEntry()">Save Transaction</button>
             </div>
           </div>
+          <div class="form-row" id="mftxn-bond-wrap" style="display:none;gap:10px;margin-top:8px;flex-wrap:wrap;border-left:4px solid #7c3aed;background:#faf5ff;border-radius:8px;padding:8px 10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+            <div class="form-field" style="min-width:110px"><label style="color:#6d28d9">Coupon % (yearly)</label><input type="number" id="mftxn-bond-coupon" step="0.01" placeholder="e.g. 9.5"></div>
+            <div class="form-field" style="min-width:140px"><label style="color:#6d28d9">Maturity Date</label><input type="date" id="mftxn-bond-maturity"></div>
+            <div class="form-field" style="min-width:150px"><label style="color:#6d28d9">Platform</label><input type="text" id="mftxn-bond-platform" list="bondPlatformList" placeholder="Wint / Grip / Altifi…" autocomplete="off"></div>
+            <div class="form-field" style="min-width:140px"><label style="color:#6d28d9">ISIN</label><input type="text" id="mftxn-bond-isin" placeholder="INE…" maxlength="12" style="text-transform:uppercase"></div>
+            <div class="form-field" style="min-width:90px"><label style="color:#6d28d9">Quantity</label><input type="number" id="mftxn-bond-qty" step="1" min="0" placeholder="No. of bonds"></div>
+          </div>
           </div>
         </div>
 
+        <datalist id="bondPlatformList"><option value="Wint Wealth"><option value="Grip Invest"><option value="Altifi"><option value="Jiraaf"><option value="Bond Bazaar"><option value="Golden Pi"><option value="IndiaBonds"><option value="Sharekhan"><option value="Direct (Issuer)"><option value="Physical"></datalist>
         <div class="filters">
           <input type="text" placeholder="🔍 Search..." oninput="renderMfTxnTable()" id="mftxn-search" style="min-width:90px;max-width:110px;padding:4px 8px;font-size:.72rem">
           <select onchange="renderMfTxnTable()" id="mftxn-rm-filter" style="padding:4px 6px;font-size:.72rem"><option value="">All RMs</option></select>
@@ -2003,6 +2017,11 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="SIP Pause">SIP Pause</option>
             <option value="Transfer In">Transfer In</option>
             <option value="Transfer Out">Transfer Out</option>
+            <option value="__BONDS__">🏦 All Bonds</option>
+            <option value="Bond Buy">Bond Buy</option>
+            <option value="Bond Sell">Bond Sell</option>
+            <option value="Bond Maturity">Bond Maturity</option>
+            <option value="Bond Interest">Bond Interest</option>
           </select>
           <select onchange="onMfTxnMonthChange()" id="mftxn-month-filter" title="View month-wise" style="padding:4px 6px;font-size:.72rem">
             <option value="">All Months</option>
@@ -2968,6 +2987,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="SIP Pause">SIP Pause</option>
             <option value="Transfer In">Transfer In</option>
             <option value="Transfer Out">Transfer Out</option>
+            <optgroup label="🏦 Bonds">
+                  <option value="Bond Buy">Bond Buy</option>
+                  <option value="Bond Sell">Bond Sell</option>
+                  <option value="Bond Maturity">Bond Maturity</option>
+                  <option value="Bond Interest">Bond Interest</option>
+                </optgroup>
           </select>
         </div>
         <div class="form-field"><label>Amount (₹) *</label><input id="biz_amount" type="number" placeholder="e.g. 25000"></div>
@@ -3005,6 +3030,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <div id="biz-target-fund-results" style="display:none;background:#fff;border:1px solid var(--border,#ddd);border-radius:8px;box-shadow:var(--shadow2,0 4px 14px rgba(0,0,0,.12));max-height:260px;overflow-y:auto;z-index:99999;margin-top:4px"></div>
         </div>
       </div>
+      <div class="form-row" id="biz_bond_wrap" style="display:none;gap:10px;flex-wrap:wrap;margin-bottom:10px;border-left:4px solid #7c3aed;background:#faf5ff;border-radius:8px;padding:8px 10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+            <div class="form-field" style="min-width:110px"><label style="color:#6d28d9">Coupon % (yearly)</label><input type="number" id="biz_bond_coupon" step="0.01" placeholder="e.g. 9.5"></div>
+            <div class="form-field" style="min-width:140px"><label style="color:#6d28d9">Maturity Date</label><input type="date" id="biz_bond_maturity"></div>
+            <div class="form-field" style="min-width:150px"><label style="color:#6d28d9">Platform</label><input type="text" id="biz_bond_platform" list="bondPlatformList" placeholder="Wint / Grip / Altifi…" autocomplete="off"></div>
+            <div class="form-field" style="min-width:140px"><label style="color:#6d28d9">ISIN</label><input type="text" id="biz_bond_isin" placeholder="INE…" maxlength="12" style="text-transform:uppercase"></div>
+            <div class="form-field" style="min-width:90px"><label style="color:#6d28d9">Quantity</label><input type="number" id="biz_bond_qty" step="1" min="0" placeholder="No. of bonds"></div>
+          </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="closeModal('businessModal')">Cancel</button>
@@ -3505,9 +3537,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 <div id="syncBanner" style="display:none;position:fixed;top:50px;left:0;right:0;z-index:9999;background:#0d9488;color:#fff;text-align:center;font-size:.78rem;padding:4px 8px;font-weight:600">🔄 Syncing latest data from server…</div>
 
 
-<script src="dninvest-app-1.js?v=2026-12-20-pb1"></script>
+<script src="dninvest-app-1.js?v=2026-12-21-bond1"></script>
 
-<script src="dninvest-app-2.js?v=2026-10-13-v2"></script>
+<script src="dninvest-app-2.js?v=2026-12-21-bond1"></script>
 
 <script src="dninvest-backoffice.js?v=2026-11-19-v1"></script>
 

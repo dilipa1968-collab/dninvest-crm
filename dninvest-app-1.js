@@ -7772,7 +7772,12 @@ function viewMfTxnDetail(entryId){
       ${di('Type', e.type)}
       ${di('Amount', e.amount!=null?'₹'+brkFmt(e.amount):null)}
       ${di('Incentive', incStr)}
-      ${di(needsTarget?'Source Scheme (From)':'Fund Name', e.fund_name)}
+      ${di(needsTarget?'Source Scheme (From)':(isBondType(e.type)?'Bond / Issuer':'Fund Name'), e.fund_name)}
+      ${isBondType(e.type)?di('Coupon %', (e.bond_coupon!=null&&e.bond_coupon!=='')?e.bond_coupon+'% p.a.':null):''}
+      ${isBondType(e.type)?di('Maturity Date', e.bond_maturity?fmtDate(e.bond_maturity):null):''}
+      ${isBondType(e.type)?di('Platform', e.bond_platform||null):''}
+      ${isBondType(e.type)?di('ISIN', e.bond_isin||null):''}
+      ${isBondType(e.type)?di('Quantity', e.bond_qty!=null&&e.bond_qty!==''?String(e.bond_qty):null):''}
       ${needsTarget?di('Target Scheme (To)', e.target_scheme):''}
       ${sched?di(e.type==='SWP'?'First Withdrawal':'First Payment', e.first_payment!=null?'₹'+brkFmt(e.first_payment):null):''}
       ${sched?di('Start Date', fmtDate(e.start_date)):''}
@@ -8068,6 +8073,7 @@ function openBusinessModal(clientId, clientName){
   const btEl=document.getElementById('biz_target_fund'); if(btEl) btEl.value='';
   const fpEl=document.getElementById('biz_firstpay'); if(fpEl) fpEl.checked=false;
   const sdEl=document.getElementById('biz_startdate'); if(sdEl) sdEl.value='';
+  bondFill('biz', {});
   toggleBizTarget();
   document.getElementById('biz_date').value = today();
   const bsResetEl=document.getElementById('biz_source'); if(bsResetEl) bsResetEl.value='';
@@ -8084,9 +8090,10 @@ async function saveBusinessEntry(){
   const source = document.getElementById('biz_source')?.value||'';
 
   if(!amount || amount<=0){ toast('Please enter the amount','error'); return; }
-  if(!fundName){ toast('Please enter the fund name','error'); return; }
+  if(!fundName){ toast(isBondType(type)?'Please enter the bond / issuer name':'Please enter the fund name','error'); return; }
   if(mfTxnTypeNeedsTarget(type) && !targetScheme){ toast('Please enter the target scheme','error'); return; }
   if(!date){ toast('Please enter the date','error'); return; }
+  const bondData = isBondType(type) ? bondRead('biz') : null;
 
   // SIP / STP / SWP: First Payment is a tick (= amount when done) + Start Date (required)
   const sched = mfTxnHasSchedule(type);
@@ -8121,9 +8128,11 @@ async function saveBusinessEntry(){
       fresh.start_date = finalSched ? startDate : '';
       fresh.date = date;
       fresh.source = source;
+      ['bond_coupon','bond_maturity','bond_platform','bond_isin','bond_qty'].forEach(k=>{ delete fresh[k]; });
+      if(bondData) Object.assign(fresh, bondData);
     });
     if(!r.ok || r.aborted){ if(r.aborted) toast('Entry no longer exists','error'); return; }
-    learnFundName(fundName);
+    if(!bondData) learnFundName(fundName);
     if(mfTxnTypeNeedsTarget(type)) learnFundName(targetScheme);
     closeModal('businessModal');
     toast('Business entry updated!','success');
@@ -8155,10 +8164,11 @@ async function saveBusinessEntry(){
     // Admin's own entries are auto-Approved (admin is the approving authority).
     status: CU.role==='admin' ? 'Approved' : 'Pending',
     decline_reason: '',
-    cross_remark: '', cross_remark_by: '', cross_remark_at: ''
+    cross_remark: '', cross_remark_by: '', cross_remark_at: '',
+    ...(bondData||{})
   };
   DB.appendMfBizEntry('entries', newEntry).then(()=>{ renderMfTxnTable(); });
-  learnFundName(fundName);
+  if(!bondData) learnFundName(fundName);
   if(mfTxnTypeNeedsTarget(type)) learnFundName(targetScheme);
   closeModal('businessModal');
   toast('Business entry saved!','success');
@@ -8306,6 +8316,64 @@ function mfTxnTypeNeedsTarget(t){ return t==='Switch' || t==='STP'; }
 // New SIP / STP / SWP are recurring — they carry a First Payment (first
 // installment/withdrawal) and a Start Date in addition to the txn date.
 function mfTxnHasSchedule(t){ return t==='SIP' || t==='STP' || t==='SWP'; }
+
+// ══════ 🏦 BONDS in MF Transactions (21-Dec-2026, Dilip) ══════
+// Type "Bond Buy / Bond Sell / Bond Maturity / Bond Interest" → extra fields:
+// Coupon %, Maturity, Platform, ISIN, Quantity (stored as bond_* on the entry).
+// "Fund Name" field = Bond / Issuer name (suggests earlier bond names, not MF schemes).
+// Incentive = per-type % rate in ⚙️ Incentive Rates (INC.MF_TYPES).
+const BOND_TYPES = ['Bond Buy','Bond Sell','Bond Maturity','Bond Interest'];
+function isBondType(t){ return BOND_TYPES.includes(t||''); }
+function _bondId(px, f){ return px==='biz' ? 'biz_bond_'+f : 'mftxn-bond-'+f; }
+function bondToggle(px){
+  const type=document.getElementById(px==='biz'?'biz_type':'mftxn-type')?.value||'';
+  const bond=isBondType(type);
+  const wrap=document.getElementById(_bondId(px,'wrap')); if(wrap) wrap.style.display = bond ? '' : 'none';
+  const fund=document.getElementById(px==='biz'?'biz_fund':'mftxn-fund');
+  if(fund){
+    const lbl=fund.previousElementSibling;
+    if(bond){
+      if(lbl && lbl.tagName==='LABEL'){ if(!lbl.dataset.mfLbl) lbl.dataset.mfLbl=lbl.textContent; lbl.textContent='Bond / Issuer Name *'; }
+      if(!fund.dataset.mfPh) fund.dataset.mfPh=fund.placeholder||''; fund.placeholder='e.g. Shriram Finance NCD 2029';
+    } else {
+      if(lbl && lbl.dataset.mfLbl && lbl.textContent==='Bond / Issuer Name *') lbl.textContent=lbl.dataset.mfLbl;
+      if(fund.dataset.mfPh!=null) fund.placeholder=fund.dataset.mfPh;
+    }
+  }
+}
+function bondRead(px){
+  const v=f=>(document.getElementById(_bondId(px,f))?.value||'').trim();
+  const num=f=>{ const x=v(f); return x==='' ? null : (isNaN(+x)?null:+x); };
+  return { bond_coupon:num('coupon'), bond_maturity:v('maturity'), bond_platform:v('platform'), bond_isin:v('isin').toUpperCase(), bond_qty:num('qty') };
+}
+function bondFill(px, e){
+  e=e||{};
+  const set=(f,val)=>{ const el=document.getElementById(_bondId(px,f)); if(el) el.value = (val==null ? '' : val); };
+  set('coupon',e.bond_coupon); set('maturity',e.bond_maturity); set('platform',e.bond_platform); set('isin',e.bond_isin); set('qty',e.bond_qty);
+}
+function bondLine(e, sep){
+  if(!e || !isBondType(e.type)) return '';
+  const parts=[];
+  if(e.bond_coupon!=null && e.bond_coupon!=='') parts.push(e.bond_coupon+'%');
+  if(e.bond_maturity) parts.push('Mat '+fmtDate(e.bond_maturity));
+  if(e.bond_platform) parts.push(e.bond_platform);
+  if(e.bond_qty) parts.push('Qty '+e.bond_qty);
+  if(e.bond_isin) parts.push(e.bond_isin);
+  return parts.join(sep||' · ');
+}
+// Bond name suggestions = earlier bond entries (MF scheme list makes no sense for bonds)
+function searchBondName(inputId, resultsId){
+  const input=document.getElementById(inputId), out=document.getElementById(resultsId);
+  if(!input||!out) return;
+  const q=input.value.trim().toLowerCase();
+  const seen=new Set(), names=[];
+  getMfBizEntries().forEach(e=>{ if(isBondType(e.type) && e.fund_name){ const k=e.fund_name.trim().toLowerCase(); if(!seen.has(k)){ seen.add(k); names.push(e.fund_name.trim()); } } });
+  const hits=names.filter(n=>!q || n.toLowerCase().includes(q)).sort().slice(0,15);
+  if(!hits.length || (hits.length===1 && hits[0].toLowerCase()===q)){ out.style.display='none'; out.innerHTML=''; return; }
+  out.innerHTML=hits.map(n=>`<div style="padding:7px 10px;cursor:pointer;font-size:.8rem;border-bottom:1px solid #f1f5f9" onmousedown="event.preventDefault();document.getElementById('${inputId}').value=this.dataset.n;document.getElementById('${resultsId}').style.display='none'" data-n="${escapeHtml(n)}">🏦 ${escapeHtml(n)}</div>`).join('');
+  out.style.position='absolute'; out.style.left='0'; out.style.right='0'; out.style.top='100%';
+  out.style.display='block';
+}
 // SWP label reads "First Withdrawal"; SIP/STP read "First Payment".
 function mfFirstPayLabel(t){ return t==='SWP' ? 'First Withdrawal' : 'First Payment'; }
 // Checkbox hint text depends on type.
@@ -8333,6 +8401,7 @@ function updateFirstPayHint(prefix){
 // and relabel the Fund Name field as "Source Scheme (From)" for Switch/STP so
 // it's clear which scheme is which.
 function toggleMfTxnTarget(){
+  try{ setTimeout(()=>bondToggle('mftxn'),0); }catch(_){}
   const type = document.getElementById('mftxn-type')?.value || '';
   const needs = mfTxnTypeNeedsTarget(type);
   const wrap = document.getElementById('mftxn-target-wrap');
@@ -8358,6 +8427,7 @@ function toggleMfTxnTarget(){
 
 // Same Target-Scheme show/hide logic for the Add/Edit Business modal.
 function toggleBizTarget(){
+  try{ setTimeout(()=>bondToggle('biz'),0); }catch(_){}
   const type = document.getElementById('biz_type')?.value || '';
   const needs = mfTxnTypeNeedsTarget(type);
   const wrap = document.getElementById('biz_target_wrap');
@@ -9298,6 +9368,8 @@ async function mergeFundDupsSelected(){
 }
 
 function searchFundName(inputId, resultsId){
+  { const tSel=document.getElementById(/^biz/.test(inputId)?'biz_type':'mftxn-type');
+    if(tSel && isBondType(tSel.value) && !/target/.test(inputId)) return searchBondName(inputId, resultsId); }
   const input=document.getElementById(inputId);
   const out=document.getElementById(resultsId);
   if(!input||!out) return;
@@ -9627,9 +9699,10 @@ function saveMfTxnEntry(){
   const source=document.getElementById('mftxn-source')?.value||'';
 
   if(!amount || amount<=0){ toast('Please enter the amount','error'); return; }
-  if(!fundName){ toast('Please enter the fund name','error'); return; }
+  if(!fundName){ toast(isBondType(type)?'Please enter the bond / issuer name':'Please enter the fund name','error'); return; }
   if(mfTxnTypeNeedsTarget(type) && !targetScheme){ toast('Please enter the target scheme','error'); return; }
   if(!date){ toast('Please enter the date','error'); return; }
+  const bondData = isBondType(type) ? bondRead('mftxn') : null;
 
   // SIP / STP / SWP: First Payment is a tick (= amount when done) + Start Date (required)
   const sched = mfTxnHasSchedule(type);
@@ -9656,10 +9729,11 @@ function saveMfTxnEntry(){
     // Admin's own entries are auto-Approved (admin is the approving authority).
     status: CU.role==='admin' ? 'Approved' : 'Pending',
     decline_reason: '',
-    cross_remark: '', cross_remark_by: '', cross_remark_at: ''
+    cross_remark: '', cross_remark_by: '', cross_remark_at: '',
+    ...(bondData||{})
   };
   DB.appendMfBizEntry('entries', newEntry).then(()=>{ renderMfTxnTable(); });
-  learnFundName(fundName);
+  if(!bondData) learnFundName(fundName);
   if(mfTxnTypeNeedsTarget(type)) learnFundName(targetScheme);
   toast(`${type} entry saved — ${mfTxnSelectedClient.name}`,'success');
 
@@ -9673,6 +9747,7 @@ function saveMfTxnEntry(){
   const tgtReset=document.getElementById('mftxn-target-fund'); if(tgtReset) tgtReset.value='';
   const fpReset=document.getElementById('mftxn-firstpay'); if(fpReset) fpReset.checked=false;
   const sdReset=document.getElementById('mftxn-startdate'); if(sdReset) sdReset.value='';
+  bondFill('mftxn',{});
   toggleMfTxnTarget();
 
   renderMfTxnTable();
@@ -9723,9 +9798,10 @@ function getFilteredMfTxns(){
   const fromD=document.getElementById('mftxn-from-date')?.value||'';
   const toD=document.getElementById('mftxn-to-date')?.value||'';
 
-  if(q) entries=entries.filter(e=>(e.client_name||'').toLowerCase().includes(q)||(e.rm||'').toLowerCase().includes(q)||(e.fund_name||'').toLowerCase().includes(q)||(e.target_scheme||'').toLowerCase().includes(q));
+  if(q) entries=entries.filter(e=>(e.client_name||'').toLowerCase().includes(q)||(e.rm||'').toLowerCase().includes(q)||(e.fund_name||'').toLowerCase().includes(q)||(e.target_scheme||'').toLowerCase().includes(q)||(e.bond_isin||'').toLowerCase().includes(q)||(e.bond_platform||'').toLowerCase().includes(q));
   if(rmF) entries=entries.filter(e=>(e.rm||'')===rmF);
   if(typeF==='__EXCL_SIP__') entries=entries.filter(e=>(e.type||'')!=='SIP' && (e.type||'')!=='SIP Stop');
+  else if(typeF==='__BONDS__') entries=entries.filter(e=>isBondType(e.type));
   else if(typeF==='__SIP_STOP_REDEEM__') entries=entries.filter(e=>['SIP','SIP Stop','Redemption'].includes(e.type||''));
   else if(typeF) entries=entries.filter(e=>(e.type||'')===typeF);
   if(monthF) entries=entries.filter(e=>(e.date||'').slice(0,7)===monthF);
@@ -9747,7 +9823,8 @@ function getFilteredMfTxns(){
 
 const MFTXN_TYPE_COLOR = {
   Lumpsum:'#1D9E75', SIP:'#185FA5', 'SIP Stop':'#C0392B', Switch:'#B7950B',
-  STP:'#0891B2', Redemption:'#C0392B', SWP:'#D35400', 'Additional Buy':'#059669', 'SIP Bounce Buy':'#D97706', 'SIP Pause':'#7C3AED'
+  STP:'#0891B2', Redemption:'#C0392B', SWP:'#D35400', 'Additional Buy':'#059669', 'SIP Bounce Buy':'#D97706', 'SIP Pause':'#7C3AED',
+  'Bond Buy':'#6D28D9', 'Bond Sell':'#BE185D', 'Bond Maturity':'#0F766E', 'Bond Interest':'#4338CA'
 };
 const MFTXN_SOURCE_COLOR = {
   CAMS:'#1D4ED8', KFintech:'#7C3AED', BSE:'#059669', NSE:'#0891B2', MFC:'#DB2777',
@@ -9863,7 +9940,7 @@ function renderMfTxnTable(){
           <td onclick="viewMfTxnDetail('${e.id}')" style="font-size:.67rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;cursor:pointer;color:var(--teal,#0d9488);text-decoration:underline" title="Click to view full transaction detail">${escapeHtml(e.client_name||'—')}</td>
           <td style="font-size:.67rem;white-space:nowrap">${escapeHtml(e.rm||'—')}</td>
           <td style="white-space:nowrap"><span class="badge" style="background:${color}22;color:${color};font-size:.61rem;padding:1px 5px">${escapeHtml(e.type||'—')}</span></td>
-          <td style="font-size:.67rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.fund_name||'')}${e.target_scheme?' → '+escapeHtml(e.target_scheme):''}">${escapeHtml(e.fund_name||'—')}${e.target_scheme?`<span style="font-size:.63rem;color:var(--teal,#0891b2);margin-left:3px">↳ ${escapeHtml(e.target_scheme)}</span>`:''}</td>
+          <td style="font-size:.67rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.fund_name||'')}${e.target_scheme?' → '+escapeHtml(e.target_scheme):''}${isBondType(e.type)&&bondLine(e)?' — '+escapeHtml(bondLine(e)):''}">${isBondType(e.type)?'🏦 ':''}${escapeHtml(e.fund_name||'—')}${e.target_scheme?`<span style="font-size:.63rem;color:var(--teal,#0891b2);margin-left:3px">↳ ${escapeHtml(e.target_scheme)}</span>`:''}${isBondType(e.type)&&bondLine(e)?`<span style="font-size:.6rem;color:#6d28d9;margin-left:4px;font-weight:600">${escapeHtml(bondLine(e))}</span>`:''}</td>
           <td style="text-align:right;font-weight:600;font-size:.67rem;white-space:nowrap">₹${brkFmt(e.amount)}${e.first_payment?` <span title="${e.type==='SWP'?'First withdrawal received':'First payment received'}" style="display:inline-block;color:#fff;background:var(--green,#16a34a);font-size:.55rem;font-weight:700;line-height:1;border-radius:3px;padding:2px 3px;vertical-align:middle">P</span>`:''}</td>
           ${INC.cell('mf',e)}
           <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.65rem">${remarkCell}</td>
@@ -9916,16 +9993,23 @@ function exportMfTxns(){
     {header:'Type', width:14},
     {header:'Fund Name', width:28},
     {header:'Target Scheme', width:28},
+    {header:'Bond Coupon %', width:12, align:'center'},
+    {header:'Bond Maturity', width:13},
+    {header:'Bond Platform', width:15},
+    {header:'Bond ISIN', width:15},
+    {header:'Bond Qty', width:9, align:'center'},
     {header:'Amount', width:14, money:true},
     {header:'Incentive', width:14, money:true},
     {header:'Status', width:12, color:dnStatusColor, align:'center'},
     {header:'Cross-Check Remark', width:22},
     {header:'Source', width:12}
   ];
-  const rows=entries.map(e=>[e.date||'',e.client_name||'',e.rm||'',e.type||'',e.fund_name||'',e.target_scheme||'',e.amount||0,(INC.isApproved(e)?Math.round(INC.mf(e).amt):0),e.status||'Pending',e.cross_remark||'',e.source||'']);
+  const rows=entries.map(e=>[e.date||'',e.client_name||'',e.rm||'',e.type||'',e.fund_name||'',e.target_scheme||'',
+    (isBondType(e.type)&&e.bond_coupon!=null)?e.bond_coupon:'', isBondType(e.type)?(e.bond_maturity||''):'', isBondType(e.type)?(e.bond_platform||''):'', isBondType(e.type)?(e.bond_isin||''):'', (isBondType(e.type)&&e.bond_qty!=null)?e.bond_qty:'',
+    e.amount||0,(INC.isApproved(e)?Math.round(INC.mf(e).amt):0),e.status||'Pending',e.cross_remark||'',e.source||'']);
   const totAmt=entries.reduce((s,e)=>s+(Number(e.amount)||0),0);
   const totInc=Math.round(INC.total('mf',entries));
-  const totalRow=['TOTAL','','','','','',totAmt,totInc,'', '', ''];
+  const totalRow=['TOTAL','','','','','','','','','','',totAmt,totInc,'', '', ''];
   dnXlsx('MF_Transactions_'+today()+'.xlsx', 'MF Transactions — '+today(), cols, rows, totalRow);
   toast(onlySel?`Exported ${entries.length} selected`:'Export done!','success');
 }
@@ -11999,6 +12083,7 @@ function editBusinessEntry(id){
   const btEl=document.getElementById('biz_target_fund'); if(btEl) btEl.value = e.target_scheme||'';
   const fpEl=document.getElementById('biz_firstpay'); if(fpEl) fpEl.checked = !!(e.first_payment);
   const sdEl=document.getElementById('biz_startdate'); if(sdEl) sdEl.value = e.start_date||'';
+  bondFill('biz', e);
   toggleBizTarget();
   document.getElementById('biz_date').value = e.date;
   const bsEl=document.getElementById('biz_source'); if(bsEl) bsEl.value = e.source||'';

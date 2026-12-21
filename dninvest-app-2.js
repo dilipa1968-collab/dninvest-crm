@@ -725,7 +725,8 @@ const DUP = {
    ══════════════════════════════════════════════════════════════════════════ */
 const INC = {
   DEFAULTS: { mf_rates:{'Lumpsum':1,'SIP':1,'Additional Buy':1,'SIP Bounce Buy':1,'Switch':1,'STP':1}, demat_fixed:100 },
-  MF_TYPES: ['Lumpsum','SIP','Additional Buy','SIP Bounce Buy','Switch','STP','SWP','Redemption','SIP Stop','SIP Pause'],
+  MF_TYPES: ['Lumpsum','SIP','Additional Buy','SIP Bounce Buy','Switch','STP','SWP','Redemption','SIP Stop','SIP Pause',
+             'Bond Buy','Bond Sell','Bond Maturity','Bond Interest'],   // 🏦 21-Dec-2026: bonds — rate 0 until admin sets it
   cfg(){
     const c = DB.get('incentive_config') || {};
     let rates;
@@ -879,7 +880,7 @@ const INC = {
           <div class="form-field" style="max-width:240px"><label>Demat — fixed ₹ per account</label>
             <input type="number" id="incSetDemat" step="1" placeholder="e.g. 100"></div>
           <div style="margin-top:16px"><label style="font-weight:600;font-size:.85rem">MF Business — % per type</label>
-            <div style="font-size:.74rem;color:var(--gray);margin:2px 0 8px">Separate rate for each type. 0 or blank = no incentive for that type.</div>
+            <div style="font-size:.74rem;color:var(--gray);margin:2px 0 8px">Separate rate for each type. 0 or blank = no incentive for that type. 🏦 Bond types are at the end.</div>
             <div id="incSetRates" style="display:grid;grid-template-columns:1fr 86px 1fr 86px;gap:8px 12px;align-items:center"></div></div>
           <div style="margin-top:12px;font-size:.78rem;color:var(--gray)">Individual entries can be overridden using ✏️.</div>
         </div>
@@ -932,7 +933,7 @@ const RMSUM = {
   compute(month, incentiveOnly){
     const inMonth = d => !month || (d||'').slice(0,7)===month;
     const map={};
-    const get=rm=>{ rm=normRm(rm||'')||'(No RM)'; if(!map[rm]) map[rm]={rm,mf_sales:0,sip_amount:0,demat_count:0,mf_inc:0,demat_inc:0}; return map[rm]; };
+    const get=rm=>{ rm=normRm(rm||'')||'(No RM)'; if(!map[rm]) map[rm]={rm,mf_sales:0,sip_amount:0,bond_sales:0,demat_count:0,mf_inc:0,demat_inc:0}; return map[rm]; };
     // 16-Sep-2026 diagnostic — Puja/Rohit/Shyam/Megha showing ₹0 incentive
     // for RMs the admin believes have real business this month. This logs
     // every MF Business entry for those 4 (any status, any month) so we can
@@ -954,6 +955,7 @@ const RMSUM = {
       const r=get(e.rm); const amt=Number(e.amount)||0;
       if(e.type==='SIP') r.sip_amount+=amt;
       else if(this.SALES_TYPES.includes(e.type)) r.mf_sales+=amt;
+      else if(e.type==='Bond Buy') r.bond_sales+=amt;          // 🏦 bonds — alag column; incentive MF incentive me
       r.mf_inc += inc;
     });
     if(_watchLog.length) console.log('[RMSUM] entries for Puja/Rohit/Shyam/Megha (month filter='+month+'):', _watchLog);
@@ -988,7 +990,7 @@ const RMSUM = {
           </div>
           <div id="rmSumStatus" style="font-size:.78rem;color:var(--gray);margin-bottom:8px"></div>
           <div class="tbl-wrap"><div id="rmSumTable" style="overflow:auto"></div></div>
-          <div style="font-size:.72rem;color:var(--gray);margin-top:8px">MF Sales = Lumpsum + Additional Buy + Switch + STP + SIP Bounce Buy. SIP = New SIP. <b>Only Approved entries are counted.</b></div>
+          <div style="font-size:.72rem;color:var(--gray);margin-top:8px">MF Sales = Lumpsum + Additional Buy + Switch + STP + SIP Bounce Buy. SIP = New SIP. 🏦 Bond Sales = Bond Buy (its incentive is inside MF + Bond Incentive). <b>Only Approved entries are counted.</b></div>
         </div>
       </div>`;
       document.body.appendChild(m);
@@ -1009,19 +1011,20 @@ const RMSUM = {
     if(!rows.length){ tbl.innerHTML='<div style="padding:24px;text-align:center;color:var(--gray)">No data for this period</div>'; this._showStatus(); return; }
     const tot=rows.reduce((a,r)=>({mf_sales:a.mf_sales+r.mf_sales,sip_amount:a.sip_amount+r.sip_amount,demat_count:a.demat_count+r.demat_count,mf_inc:a.mf_inc+r.mf_inc,demat_inc:a.demat_inc+r.demat_inc,total_inc:a.total_inc+r.total_inc}),{mf_sales:0,sip_amount:0,demat_count:0,mf_inc:0,demat_inc:0,total_inc:0});
     tbl.innerHTML=`<table><thead><tr>
-      <th>RM</th><th style="text-align:right">MF Sales</th><th style="text-align:right">SIP Amount</th>
-      <th style="text-align:right">Demat Opened</th><th style="text-align:right">MF Incentive</th>
+      <th>RM</th><th style="text-align:right">MF Sales</th><th style="text-align:right">SIP Amount</th><th style="text-align:right">🏦 Bond Sales</th>
+      <th style="text-align:right">Demat Opened</th><th style="text-align:right">MF + Bond Incentive</th>
       <th style="text-align:right">Demat Incentive</th><th style="text-align:right">Total Incentive</th></tr></thead><tbody>
       ${rows.map(r=>`<tr>
         <td style="font-weight:600">${escapeHtml(r.rm)}</td>
         <td style="text-align:right">${f(r.mf_sales)}</td>
         <td style="text-align:right">${f(r.sip_amount)}</td>
+        <td style="text-align:right">${f(r.bond_sales||0)}</td>
         <td style="text-align:right">${r.demat_count}</td>
         <td style="text-align:right">${f(r.mf_inc)}</td>
         <td style="text-align:right">${f(r.demat_inc)}</td>
         <td style="text-align:right;font-weight:700">${f(r.total_inc)}</td></tr>`).join('')}
       <tr style="font-weight:700;background:var(--bg,#f6f7fb)">
-        <td>TOTAL</td><td style="text-align:right">${f(tot.mf_sales)}</td><td style="text-align:right">${f(tot.sip_amount)}</td>
+        <td>TOTAL</td><td style="text-align:right">${f(tot.mf_sales)}</td><td style="text-align:right">${f(tot.sip_amount)}</td><td style="text-align:right">${f(rows.reduce((a,r)=>a+(r.bond_sales||0),0))}</td>
         <td style="text-align:right">${tot.demat_count}</td><td style="text-align:right">${f(tot.mf_inc)}</td>
         <td style="text-align:right">${f(tot.demat_inc)}</td><td style="text-align:right">${f(tot.total_inc)}</td></tr>
       </tbody></table>`;
