@@ -9828,7 +9828,7 @@ const MFTXN_TYPE_COLOR = {
 };
 const MFTXN_SOURCE_COLOR = {
   CAMS:'#1D4ED8', KFintech:'#7C3AED', BSE:'#059669', NSE:'#0891B2', MFC:'#DB2777',
-  Sharekhan:'#DC2626', Self:'#D97706', Physical:'#C2410C'
+  Sharekhan:'#DC2626', Self:'#D97706', Physical:'#C2410C', 'India Bond':'#6D28D9'
 };
 // 10-Oct-2026: "Sharekhan" + "Self" sources added, and every source made
 // colourful. The Source dropdowns live in index.html, so this adds the missing
@@ -9837,7 +9837,7 @@ const MFTXN_SOURCE_COLOR = {
 // match whatever source is currently chosen.
 (function setupSourceDropdowns(){
   const IDS=['mftxn-source','mftxn-source-filter','biz_source'];
-  const EXTRA=['Sharekhan','Self'];
+  const EXTRA=['Sharekhan','Self','India Bond'];   // 21-Dec-2026: India Bond (bond platform) added
   function paint(sel){
     const c=MFTXN_SOURCE_COLOR[sel.value];
     if(c){
