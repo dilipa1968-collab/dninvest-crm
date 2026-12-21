@@ -1499,13 +1499,81 @@ window.PBX = (function(){
     reader.readAsArrayBuffer(f);
   }
 
+  /* ── 📝 Non Reconciled: Call ID + Remark (21-Dec-2026, Dilip) ────────────
+     Broker ne order "Non Reconciled" bataya → RM / admin yahan wo Call ID likhe jis
+     call par client se baat hui (broker portal me reconcile karne ke liye) + remark.
+     Alag doc me: crm_data/trade_reco_notes_<YYYY-MM> {notes:{<orderKey>:{call_id,remark,by,at}}}
+     — order file dobara upload ho to bhi note nahi mitega. */
+  const NOTE_DOC = m => 'trade_reco_notes_'+m;
+  const noteKey = r => String((r.order_id||'')+'_'+(r.date||'')+'_'+String(r.time||'').replace(/\D/g,'')).replace(/[^\w]/g,'_');
+  const notesMem = {};              // month → {key: note}
+  async function loadNotes(m, force){
+    if(notesMem[m] && !force) return notesMem[m];
+    try{ await window.waitForFdb(8000); const d=await fdb.collection('crm_data').doc(NOTE_DOC(m)).get(); notesMem[m]=(d.exists && d.data().notes) || {}; }
+    catch(e){ console.log('reco notes load err',e); notesMem[m]=notesMem[m]||{}; }
+    return notesMem[m];
+  }
+  const noteOf = r => (notesMem[String(r.date||'').slice(0,7)]||{})[noteKey(r)] || null;
+  function noteHtml(r, nr){
+    const n=noteOf(r), k=esc(noteKey(r));
+    const btn = `<button type="button" onclick="PBX._note('${k}')" style="margin-top:4px;border:1px solid #c2600a;background:#fff7ed;color:#c2600a;border-radius:6px;padding:2px 8px;font-size:.68rem;font-weight:700;cursor:pointer">${n?'✏️ Edit':'✏️ Add Call ID / Remark'}</button>`;
+    if(!n) return nr ? '<br>'+btn : '';
+    return `<div style="margin-top:4px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;padding:4px 7px;white-space:normal;max-width:240px;font-size:.7rem;line-height:1.35">
+      ${n.call_id?`📞 <b>Call ID ${esc(n.call_id)}</b><br>`:''}${n.remark?`💬 ${esc(n.remark)}<br>`:''}<small style="color:#64748b">— ${esc(n.by||'')}${n.at?', '+esc(fmtDate(String(n.at).slice(0,10))):''}</small></div>${btn}`;
+  }
+  function openNote(key){
+    const r=(oRows||[]).find(x=>noteKey(x)===key); if(!r) return;
+    const n=noteOf(r)||{};
+    let d=$('pbxNoteModal');
+    if(!d){ d=document.createElement('div'); d.className='modal-overlay'; d.id='pbxNoteModal'; d.style.zIndex='100000';
+      d.onclick=e=>{ if(e.target===d) d.classList.remove('open'); }; document.body.appendChild(d); }
+    const calls=(r.v.calls||[]).filter(e=>realId(e));
+    const chips = calls.length ? calls.map(e=>`<button type="button" onclick="document.getElementById('pbxNoteCid').value='${esc(e.call_id)}'" style="display:block;width:100%;text-align:left;margin:3px 0;padding:5px 8px;border:1px solid ${isConS(e.status)?'#86efac':'#e2e8f0'};background:${isConS(e.status)?'#f0fdf4':'#fff'};border-radius:6px;cursor:pointer;font-size:.74rem">
+        <b>${esc(e.call_id)}</b> · ${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span></button>`).join('')
+      : '<div style="font-size:.74rem;color:#64748b">No PBX call with a Call ID was found for this client on this day — type the Call ID yourself.</div>';
+    d.innerHTML=`<div class="modal" style="width:min(520px,96vw)"><div class="modal-hdr"><h3>📝 Non Reconciled — Call ID &amp; Remark</h3><button class="modal-close" onclick="document.getElementById('pbxNoteModal').classList.remove('open')">×</button></div>
+      <div class="modal-body">
+        <div style="font-size:.8rem;margin-bottom:10px;color:#334155"><b>${esc(r.name||'Not in CRM')}</b> (${esc(r.code)}) · ${esc((r.time||'').slice(0,5))} · ${ordTxt(r)} · Broker: <b style="color:#c2600a">${esc(r.reco||'—')}</b></div>
+        <div class="form-field"><label>Call ID</label><input id="pbxNoteCid" type="text" inputmode="numeric" value="${esc(n.call_id||'')}" placeholder="e.g. 1234567"></div>
+        <div style="font-size:.72rem;color:#64748b;margin:6px 0 2px">Tap a call to use its ID (green = connected):</div>
+        <div style="max-height:170px;overflow:auto">${chips}</div>
+        <div class="form-field" style="margin-top:10px"><label>Remark</label><textarea id="pbxNoteRmk" rows="2" placeholder="e.g. Client called from wife's mobile / spoke at 09:18">${esc(n.remark||'')}</textarea></div>
+      </div>
+      <div class="modal-footer">
+        ${(n.call_id||n.remark)?`<button class="btn btn-outline" style="color:#b91c1c;margin-right:auto" onclick="PBX._noteSave('${esc(key)}',true)">🗑️ Clear</button>`:''}
+        <button class="btn btn-outline" onclick="document.getElementById('pbxNoteModal').classList.remove('open')">Cancel</button>
+        <button class="btn btn-success" onclick="PBX._noteSave('${esc(key)}')">💾 Save</button>
+      </div></div>`;
+    d.classList.add('open');
+    setTimeout(()=>{ const i=$('pbxNoteCid'); if(i) i.focus(); },50);
+  }
+  async function saveNote(key, clear){
+    const r=(oRows||[]).find(x=>noteKey(x)===key); if(!r) return;
+    const m=String(r.date||'').slice(0,7);
+    const cid=clear?'':String(($('pbxNoteCid')||{}).value||'').trim();
+    const rmk=clear?'':String(($('pbxNoteRmk')||{}).value||'').trim().slice(0,300);
+    if(!clear && !cid && !rmk){ if(typeof toast==='function') toast('Enter a Call ID or a remark','error'); return; }
+    if(cid && !/^\d{3,}$/.test(cid)){ if(typeof toast==='function') toast('Call ID should be numbers only','error'); return; }
+    const val = clear ? firebase.firestore.FieldValue.delete()
+      : {call_id:cid, remark:rmk, by:(CU&&CU.name)||'', at:new Date().toISOString(), order_id:String(r.order_id||''), code:String(r.code||''), rm:String(r.rm||'')};
+    try{
+      await window.waitForFdb(8000);
+      await fdb.collection('crm_data').doc(NOTE_DOC(m)).set({notes:{[key]:val}},{merge:true});
+      notesMem[m]=notesMem[m]||{};
+      if(clear) delete notesMem[m][key]; else notesMem[m][key]=val;
+      const d=$('pbxNoteModal'); if(d) d.classList.remove('open');
+      if(typeof toast==='function') toast(clear?'Removed':'✅ Saved — '+(r.name||r.code),'success');
+      renderOrders();
+    }catch(e){ if(typeof toast==='function') toast('Could not save: '+(e.message||e),'error'); }
+  }
+
   async function runOrders(quiet, fresh){
     const date=$('pbxv-date').value; if(!date) return;
     const body=$('pbxv-body');
     if(quiet!==true) body.innerHTML='<div class="pbx-load"><div class="pbx-spin"></div> Loading orders and PBX calls…</div>';
     try{
       const m=date.slice(0,7);
-      const [idx, list] = await Promise.all([getMonth(m,true), loadArch(OKEY,m,onArchUpdate,{fresh:!!fresh})]);
+      const [idx, list] = await Promise.all([getMonth(m,true), loadArch(OKEY,m,onArchUpdate,{fresh:!!fresh}), loadNotes(m, !!fresh || quiet!==true)]);
       if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
       const byCode={}; (DB.get('eq_clients')||[]).forEach(c=>{ if(c.code) byCode[normCode(c.code)]=c; });
       const dayList=mergeOrders((list||[]).filter(o=>o.date===date));   // purana double ho to bhi ek hi baar gino
@@ -1582,7 +1650,7 @@ window.PBX = (function(){
           <td><b>${esc(r.rm)}</b></td>
           <td>${ordTxt(r)}<br><small style="color:#64748b">${esc(r.exch)} · ${esc(r.terminal)}</small></td>
           <td>${esc(r.status)}</td>
-          <td style="white-space:nowrap"><span class="pbx-pill ${nr?'pbx-no':'pbx-ok'}">${esc(r.reco||'—')}</span>${mobNo?'<br><small style="color:#c2600a;font-weight:700">Call not from registered mobile</small>':''}</td>
+          <td style="white-space:nowrap"><span class="pbx-pill ${nr?'pbx-no':'pbx-ok'}">${esc(r.reco||'—')}</span>${mobNo?'<br><small style="color:#c2600a;font-weight:700">Call not from registered mobile</small>':''}${noteHtml(r,nr)}</td>
           <td>${callsHtml(r)}</td></tr>`; }).join('')
       : '<tr><td colspan="8" class="pbx-empty">No orders</td></tr>')+`</tbody></table></div>`;
     body.innerHTML=h;
@@ -1591,9 +1659,10 @@ window.PBX = (function(){
     const date=$('pbxv-date').value; const list=orderFilter();
     const byLbl={}; Object.values(OI).forEach(v=>{ byLbl[v.lbl]=v.xl; });
     dnXlsx('Orders_vs_Calls_'+date+'.xlsx','Orders vs PBX Calls — '+fmtDate(date),
-      [{header:'Result',width:28,color:v=>byLbl[v]||null},{header:'Gap',width:12},{header:'Order Time',width:10},{header:'Client',width:26},{header:'Code',width:11},{header:'RM',width:12},{header:'Buy/Sell',width:8},{header:'Script',width:22},{header:'Qty',width:8},{header:'Rate',width:10},{header:'Order Status',width:14},{header:'Exchange',width:11},{header:'Terminal',width:12},{header:'Broker Reco',width:16},{header:'Registered Mobile',width:10},{header:'Broker Call IDs',width:22},{header:'PBX Calls',width:55}],
+      [{header:'Result',width:28,color:v=>byLbl[v]||null},{header:'Gap',width:12},{header:'Order Time',width:10},{header:'Client',width:26},{header:'Code',width:11},{header:'RM',width:12},{header:'Buy/Sell',width:8},{header:'Script',width:22},{header:'Qty',width:8},{header:'Rate',width:10},{header:'Order Status',width:14},{header:'Exchange',width:11},{header:'Terminal',width:12},{header:'Broker Reco',width:16},{header:'Registered Mobile',width:10},{header:'Broker Call IDs',width:22},{header:'Call ID (added)',width:14},{header:'Remark',width:30},{header:'Added By',width:12},{header:'PBX Calls',width:55}],
       list.map(r=>[OI[r.v.k].lbl, r.v.k==='ok'?(r.v.gap>0?gapTxt(r.v.gap)+' before':'at order time'):r.v.k==='after'?gapTxt(r.v.gap)+' after':'',
         (r.time||'').slice(0,5), r.name||'Not in CRM', r.code, r.rm, r.side==='B'?'Buy':r.side==='S'?'Sell':r.side, r.script, r.qty, r.rate, r.status, r.exch, r.terminal, r.reco, r.reg_mob, (r.call_ids||[]).join(', '),
+        (noteOf(r)||{}).call_id||'', (noteOf(r)||{}).remark||'', (noteOf(r)||{}).by||'',
         (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${agentName(e)} ${e.dur||''} ${e.status}`).join(' | ')]));
   }
 
@@ -1688,7 +1757,7 @@ window.PBX = (function(){
   if(!hookViewClient()){ const t=setInterval(()=>{ if(hookViewClient()) clearInterval(t); },500); setTimeout(()=>clearInterval(t),20000); }
 
   return {open,handleFile,doImport,setAgent,exportUnmatched,loadHistory,pbxFilterChanged,_filterEqData:filterEqData,
-          openVerify,runVerify,renderVerify,exportVerify,setTab,handleOrderFile,pick,_checkShort:checkShort,
+          openVerify,runVerify,renderVerify,exportVerify,setTab,handleOrderFile,pick,_checkShort:checkShort,_note:openNote,_noteSave:saveNote,
           _pick:()=>$('pbx-file').click(),
           _tab:t=>{ pvTab=t; pvAll=false; renderList(); },
           _all:()=>{ pvAll=true; renderList(); },
