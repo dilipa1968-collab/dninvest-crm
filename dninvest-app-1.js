@@ -498,6 +498,13 @@ const DB = {
   _easWriting:0,
   async addEqActivitySnapshot(entry){   // entry = {date, scope, active, inactive, total}
     const rowId = entry.date+'__'+entry.scope;
+    // 22-Dec-2026 SPEED: dashboard har baar banne par yahi number Firestore me dobara
+    // likh deta tha (ek login par ~18 baar, sab RM ek hi document par). Ab sirf tab
+    // likho jab number badla ho, aur server ka taaza data aa chuka ho.
+    if(!this._firstSyncDone) return;
+    const _snapSig = JSON.stringify(entry);
+    if(this._easWritingSig===_snapSig) return;
+    this._easWritingSig = _snapSig;
     let local=[];
     try{ local=JSON.parse(localStorage.getItem('dninvest_eq_activity_snapshots')||'[]'); }catch(e){ local=[]; }
     const byId={}; local.forEach(x=>{ if(x&&x.date&&x.scope) byId[x.date+'__'+x.scope]=x; });
@@ -521,6 +528,7 @@ const DB = {
       if(finalData){ try{ lsSet('dninvest_eq_activity_snapshots',JSON.stringify(finalData)); }catch(e){} }
       return finalData;
     }catch(e){
+      this._easWritingSig='';   // agli baar dobara koshish
       console.log('Eq activity snapshot sync error:',e);
       return merged;
     }finally{
@@ -553,6 +561,13 @@ const DB = {
   _masWriting:0,
   async addMfAumSnapshot(entry){   // entry = {date, scope, additions, additionsAmt, redemptions, redemptionsAmt, totalInvested}
     const rowId = entry.date+'__'+entry.scope;
+    // 22-Dec-2026 SPEED: dashboard har baar banne par yahi number Firestore me dobara
+    // likh deta tha (ek login par ~18 baar, sab RM ek hi document par). Ab sirf tab
+    // likho jab number badla ho, aur server ka taaza data aa chuka ho.
+    if(!this._firstSyncDone) return;
+    const _snapSig = JSON.stringify(entry);
+    if(this._masWritingSig===_snapSig) return;
+    this._masWritingSig = _snapSig;
     let local=[];
     try{ local=JSON.parse(localStorage.getItem('dninvest_mf_aum_snapshots')||'[]'); }catch(e){ local=[]; }
     const byId={}; local.forEach(x=>{ if(x&&x.date&&x.scope) byId[x.date+'__'+x.scope]=x; });
@@ -576,6 +591,7 @@ const DB = {
       if(finalData){ try{ lsSet('dninvest_mf_aum_snapshots',JSON.stringify(finalData)); }catch(e){} }
       return finalData;
     }catch(e){
+      this._masWritingSig='';   // agli baar dobara koshish
       console.log('MF AUM snapshot sync error:',e);
       return merged;
     }finally{
@@ -1240,6 +1256,25 @@ const DB = {
     if(!this.get('call_logs')) this.setLocal('call_logs', []);
     if(!this.get('mf_business')) this.setLocal('mf_business', []);
   },
+  // ── 22-Dec-2026 SPEED: login par har document DO baar download hota tha — pehle
+  // syncFromFirebase() ke get() se, phir turant baad live listener se. Firebase me
+  // jis document par listener laga ho, uska get() aur doosra listener wahi copy
+  // istemal karte hain. Isliye sync se pehle khaali listener laga do; asli listener
+  // lag jaane ke baad inhe hata do. Data ab ek hi baar aata hai.
+  _warmUnsubs: [],
+  _warmStart(){
+    if(typeof fdb==='undefined' || this._warmUnsubs.length) return;
+    const names=['leads','seminars','users','call_logs','mf_business','announcement','rm_messages','meeting_agenda','meeting_agenda_archive','learned_fund_names','incentive_config','rm_sales_summary','comm_history','eq_risk','bo_requests'];
+    Object.keys(SHARD_CFG).forEach(k=>{ for(let i=0;i<SHARD_CFG[k];i++) names.push(this._shardName(k,i)); });
+    names.forEach(n=>{ try{ this._warmUnsubs.push(fdb.collection('crm_data').doc(n).onSnapshot(()=>{},()=>{})); }catch(e){} });
+  },
+  _warmStop(){ this._warmUnsubs.splice(0).forEach(u=>{ try{ u(); }catch(e){} }); },
+  // Bade client data ka localStorage copy thodi der baad likho (screen na ruke)
+  _lsLater(key){
+    this._lsTimers = this._lsTimers || {};
+    clearTimeout(this._lsTimers[key]);
+    this._lsTimers[key] = setTimeout(()=>{ lsSet('dninvest_'+key, JSON.stringify(this._mem[key])); }, 2000);
+  },
   async syncFromFirebase(){
     if(typeof fdb==='undefined'){ await window.waitForFdb(8000); }
     if(typeof fdb==='undefined') return;
@@ -1254,6 +1289,10 @@ const DB = {
           const parts = await this._ensureMigrated(key);
           this._shardCache[key] = parts.map(p=>p||[]);
           this._shardSeen[key]  = new Set(parts.map((_,i)=>i));   // all shards known
+          // 22-Dec-2026 SPEED: signature abhi yaad rakho — warna listener ka pehla (same)
+          // snapshot "badla hua" lagta tha aur login par screen 16 baar dobara banti thi.
+          this._shardSig = this._shardSig||{}; this._shardSig[key] = {};
+          parts.forEach((p,i)=>{ if(p) this._shardSig[key][i] = JSON.stringify(p); });
           const merged = this._mergeShards(key);
           if(merged.length){
             // Update the in-memory cache FIRST, unconditionally — this is what
@@ -1274,13 +1313,8 @@ const DB = {
             if(!this._mem) this._mem = {};
             this._mem[key] = merged;
             if(key==='mf_clients' && typeof _crmSchemeNamesCache!=='undefined') _crmSchemeNamesCache=null;
-            try{
-              lsSet('dninvest_'+key, JSON.stringify(merged));
-              console.log('Loaded from Firebase (sharded):',key, merged.length,'records',
-                          this._shardCache[key].map(p=>p.length));
-            }catch(e){
-              console.log('localStorage cache skipped for',key,'(quota exceeded) — using in-memory only:',e);
-            }
+            this._lsLater(key);
+            console.log('Loaded from Firebase (sharded):',key, merged.length,'records', this._shardCache[key].map(p=>p.length));
           }
           return;
         }
@@ -1623,7 +1657,7 @@ function matchHrName(user, hrNames){
 async function hrNameForCrmUser(user){
   return matchHrName(user, await getLiveHrNames());
 }
-let _crmHbTimer=null, _crmHbName=null, _crmHbBlocked=false;
+let _crmHbTimer=null, _crmHbName=null, _crmHbBlocked=false, _crmHbLastMin='';
 function _crmHbCutoffH(){
   const dow=new Date().getDay(); // 0=Sun,6=Sat (device time = IST)
   if(dow>=1 && dow<=5) return 18.25; // Mon–Fri 6:15 PM
@@ -1638,6 +1672,8 @@ async function sendCrmHeartbeat(){
     if(_crmHbBlocked) return;
     const n=new Date();
     const hhmm=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');
+    if(_crmHbLastMin===today()+hhmm) return;   // 22-Dec-2026: is minute ka ping ja chuka
+    _crmHbLastMin=today()+hhmm;
     const docRef=fdb.collection('hr_data').doc('heartbeats');
     await fdb.runTransaction(async (tx)=>{
       const doc=await tx.get(docRef);
@@ -1650,7 +1686,7 @@ async function sendCrmHeartbeat(){
     // Sirf 'out' field update hoti hai; half-day ka faisla HR ka autoOutTimeCheck cutoff
     // par karta hai. Out tabhi badalti hai jab naya time purane se aage ho (max 1 write/min).
     await crmLiveOutTime(hhmm);
-  }catch(e){ console.log('[HB] ping failed:', e); }
+  }catch(e){ _crmHbLastMin=''; console.log('[HB] ping failed:', e); }
 }
 // Aaj ke attendance record ki out-time live update — CRM se seedhe HR ki attendance
 // doc me (hr_data/attendance). Sirf out field; status ko haath nahi.
@@ -2121,7 +2157,6 @@ function _dayOffset(n){
   return `${y}-${m}-${dd}`;
 }
 function _off(v){ return (v===''||v===null||v===undefined||isNaN(v)) ? '' : _dayOffset(v); }
-function _plus3m(){ return _dayOffset(90); }
 async function loadCallLimits(){
   try{
     if(typeof fdb==='undefined') return;
@@ -2151,11 +2186,6 @@ function renderCallLimitPreview(){
     + '📞 Last Call: ' + fd(_off(gn('cl-r-lc-min'))) + ' &nbsp;se&nbsp; ' + fd(_off(gn('cl-r-lc-max'))) + '<br>'
     + '🔜 Next Call: ' + fd(_off(gn('cl-r-nc-min'))) + ' &nbsp;se&nbsp; ' + fd(_off(gn('cl-r-nc-max')))
     + '<br><span style="color:var(--gray)">Tomorrow this window will automatically shift forward by 1 day.</span>';
-}
-function clearCallLimits(){
-  ['cl-r-lc-min','cl-r-lc-max','cl-r-nc-min','cl-r-nc-max']
-    .forEach(id=>{const el=document.getElementById(id); if(el) el.value='';});
-  renderCallLimitPreview();
 }
 // Keep a prefilled default inside the allowed window, else the form opens
 // with a value the RM can't actually save.
@@ -2230,33 +2260,6 @@ function populateCallLimitInputs(){
   });
   renderCallLimitPreview();
 }
-// Reset to the built-in DEFAULT (rolling): Last Call up to today; Next Call
-// today .. +3 months. Removes any admin-set fixed limits.
-async function resetCallLimits(){
-  if(!CU || CU.role!=='admin'){ toast('Only Admin can change this','error'); return; }
-  CALL_LIMITS = { configured:false, ...CL_DEFAULT_ROLL };
-  try{
-    if(typeof fdb!=='undefined') await fdb.collection('shared_control').doc('call_limits').delete();
-    populateCallLimitInputs();
-    toast('Default rolling limits restored ✓ (Last Call: up to today · Next Call: today +90 days) — no need to click daily','success');
-  }catch(e){ toast('Reset failed: '+(e&&e.message||e),'error'); }
-}
-async function saveCallLimits(){
-  if(!CU || CU.role!=='admin'){ toast('Only Admin can change this','error'); return; }
-  const gv=id=>(document.getElementById(id)||{value:''}).value||'';
-  const gn=id=>{const v=gv(id); return v===''?'':Number(v);};
-  const d={ rLcMin:gn('cl-r-lc-min'), rLcMax:gn('cl-r-lc-max'), rNcMin:gn('cl-r-nc-min'), rNcMax:gn('cl-r-nc-max') };
-  if(d.rLcMin!=='' && d.rLcMax!=='' && d.rLcMin>d.rLcMax){ toast('Last Call: "minimum" days is greater than "maximum" days','error'); return; }
-  if(d.rNcMin!=='' && d.rNcMax!=='' && d.rNcMin>d.rNcMax){ toast('Next Call: "minimum" days is greater than "maximum" days','error'); return; }
-  CALL_LIMITS = { configured:true, ...d };
-  const allBlank = (d.rLcMin===''&&d.rLcMax===''&&d.rNcMin===''&&d.rNcMax==='');
-  if(allBlank && !confirm('All fields are blank — this means NO LIMIT will apply to RMs.\n\nAre you sure you want to save?')) return;
-  try{
-    if(typeof fdb!=='undefined') await fdb.collection('shared_control').doc('call_limits').set({data:DB._clean(d), updated:new Date().toISOString()});
-    toast('Rolling limits saved ✓ — will shift forward automatically every day','success');
-    renderCallLimitPreview();
-  }catch(e){ toast('Save failed: '+(e&&e.message||e),'error'); }
-}
 
 function initApp(){
   // Defensive: force-clear all search boxes on every fresh load, regardless
@@ -2313,10 +2316,12 @@ function hideSyncBanner(){ const b=document.getElementById('syncBanner'); if(b) 
 window.syncAdminSeenFromRemote = syncAdminSeenFromRemote;
 window.pushAdminSeenToRemote = pushAdminSeenToRemote;
 showSyncBanner();
+DB._warmStart();
 DB.syncFromFirebase().then(()=>{
       hideSyncBanner();
+      DB._firstSyncDone = true;
       DB.load(); // only seed defaults AFTER real Firestore data has been loaded
-      refreshDash(); updateBadges(); populateRmDropdowns();
+      refreshDash(); populateRmDropdowns();
       // Re-render whatever page is currently open with the freshly-synced data.
       // This previously only covered eq-clients/mf-clients/leads — any OTHER
       // page open during a full refresh / Clear Cache (e.g. MF Transactions)
@@ -2337,7 +2342,6 @@ DB.syncFromFirebase().then(()=>{
       else if(_cp==='eq-squareoff') renderSquareoff();
       else if(_cp==='eq-nocall') renderNoCall('equity');
       else if(_cp==='mf-nocall') renderNoCall('mf');
-      else if(_cp==='mf-sip') renderSip();
       else if(_cp==='mf-txns') renderMfTxnTable();
       else if(_cp==='mf-prospects') renderMfProspects();
       else if(_cp==='eq-demat') renderEqDematTable();
@@ -2439,7 +2443,7 @@ DB.syncFromFirebase().then(()=>{
       fdb.collection('crm_data').doc('rm_messages').onSnapshot(doc=>{
         if(doc.exists && doc.data() && doc.data().data){
           const newData = doc.data().data;
-          const existing = JSON.parse(localStorage.getItem('dninvest_rm_messages')||'[]');
+          const existing = DB.get('rm_messages')||[];
           if(JSON.stringify(newData) !== JSON.stringify(existing)){
             // 24-Aug-2026 fix: this listener updated localStorage but never
             // invalidated DB._mem['rm_messages'] — since DB.get() returns
@@ -2465,7 +2469,7 @@ DB.syncFromFirebase().then(()=>{
         fdb.collection('crm_data').doc(key).onSnapshot(doc=>{
           if(doc.exists && doc.data() && doc.data().data){
             const newData = doc.data().data;
-            const existing = JSON.parse(localStorage.getItem('dninvest_'+key)||'[]');
+            const existing = DB.get(key)||[];   // memory copy (localStorage bhar jaaye to wahan khaali milta tha → bekaar redraw)
             // call_logs & activity_logs are append-only & shared by all RMs:
             // MERGE by id so neither a just-added local entry nor another RM's
             // entry is lost to a stale snapshot.
@@ -2482,7 +2486,7 @@ DB.syncFromFirebase().then(()=>{
                 console.log('Real-time merge:', key);
                 if(key==='call_logs' && getCurrentPageId()==='leads') renderLeadsTable();
                 if(getCurrentPageId()==='activity-log') renderActivityLog();
-                refreshDash(); updateBadges();
+                _dashSoon();
               }
               return;
             }
@@ -2513,7 +2517,7 @@ DB.syncFromFirebase().then(()=>{
                 if(pg==='eq-demat' && typeof renderEqDematTable==='function') renderEqDematTable();
               }
               if(key==='squareoff' && getCurrentPageId()==='eq-squareoff' && typeof renderSquareoff==='function') renderSquareoff();
-              refreshDash(); updateBadges();
+              _dashSoon();
             }
           }
         });
@@ -2531,8 +2535,7 @@ DB.syncFromFirebase().then(()=>{
         if(d && typeof d.codeJson==='string'){ try{ codeObj=JSON.parse(d.codeJson)||{}; }catch(_){ codeObj={}; } }
         else if(d && d.code && typeof d.code==='object'){ codeObj=d.code; }
         const norm={ code:codeObj, updated:(d&&d.updated)||'', count:(d&&d.count)||Object.keys(codeObj).length };
-        const existingRaw = localStorage.getItem('dninvest_eq_risk');
-        if(existingRaw===JSON.stringify(norm)) return; // no real change
+        if(JSON.stringify(DB.get('eq_risk'))===JSON.stringify(norm)) return; // no real change
         // Same DB._mem-invalidation bug as rm_messages (24-Aug-2026 fix) —
         // clearEqRiskCache() below only clears the SEPARATE _eqRiskCache;
         // getEqRisk() falls through to DB.get('eq_risk'), which was still
@@ -2562,7 +2565,11 @@ DB.syncFromFirebase().then(()=>{
       // in flight (DB._writing[key] > 0) to avoid a stale Firestore snapshot
       // overwriting localStorage between our read and our write.
       // Re-render whatever page is open after a real-time change lands.
-      const _afterRealtime = (key)=>{
+      // 22-Dec-2026 SPEED: bulk import par ek saath 8 shard ke update aate hain —
+      // 150ms ruk kar table ek hi baar banao.
+      const _artT = {};
+      const _afterRealtime = (key)=>{ clearTimeout(_artT[key]); _artT[key]=setTimeout(()=>{ if(CU) _afterRealtimeNow(key); },150); };
+      const _afterRealtimeNow = (key)=>{
         console.log('Real-time update:', key);
         if(key==='eq_clients' && getCurrentPageId()==='eq-clients') renderEqTable();
         if(key==='eq_clients' && getCurrentPageId()==='eq-followup') renderFollowup('eqf');
@@ -2571,11 +2578,9 @@ DB.syncFromFirebase().then(()=>{
         if(key==='mf_clients' && getCurrentPageId()==='mf-clients') renderMfTable();
         if(key==='mf_clients' && getCurrentPageId()==='mf-followup') renderFollowup('mff');
         if(key==='mf_clients' && getCurrentPageId()==='mf-nocall') renderNoCall('mf');
-        if(key==='mf_clients' && getCurrentPageId()==='mf-sip') renderSip();
         if(key==='leads' && getCurrentPageId()==='leads') renderLeadsTable();
         if(key==='seminars' && getCurrentPageId()==='seminars') renderSeminarsTable();
-        if(getCurrentPageId()==='dashboard') refreshDash();
-        updateBadges();
+        _dashSoon();
       };
 
       // ── mf_clients/eq_clients/leads/seminars: BALANCED sync (21-Aug-2026,
@@ -2598,35 +2603,6 @@ DB.syncFromFirebase().then(()=>{
         window._shardUnsubs = window._shardUnsubs || [];
         window._shardBgTimer = window._shardBgTimer || null;
 
-        async function _pollShardedClientData(){
-          for(const key of SHARD_KEYS){
-            try{
-              // 09-Nov-2026: _ensureMigrated() caches its promise, so it always
-              // returned the FIRST-load data — this "poll" never fetched anything
-              // new and just re-wrote stale shards over the live cache. Now: make
-              // sure migration ran once, then do a real fresh read.
-              await DB._ensureMigrated(key);
-              const parts = await DB._readShards(key);
-              if(DB._writing[key]>0) continue;
-              DB._shardCache[key] = parts.map(p=>p||[]);
-              const merged = DB._mergeShards(key);
-              // 12-Oct-2026 fix: pehle sirf length + pehla/aakhri id compare hota tha —
-              // kisi client ka EDIT (length same) hamesha "no change" maan liya jata
-              // tha, isliye update sirf Refresh ke baad dikhta tha. Ab poore data ka
-              // signature compare hota hai.
-              if(DB._writing[key]>0) continue;
-              const _sig = JSON.stringify(merged);
-              if(DB._polledSig && DB._polledSig[key]===_sig) continue;
-              DB._polledSig = DB._polledSig||{}; DB._polledSig[key]=_sig;
-              if(!DB._mem) DB._mem = {};
-              DB._mem[key] = merged;
-              if(key==='mf_clients' && typeof _crmSchemeNamesCache!=='undefined') _crmSchemeNamesCache=null;
-              try{ lsSet('dninvest_'+key, JSON.stringify(merged)); }
-              catch(e){ console.log('localStorage cache skipped for',key,'(quota exceeded) — using in-memory only:',e); }
-              _afterRealtime(key);
-            }catch(e){ console.log('poll failed for',key,e); }
-          }
-        }
 
         function _attachShardedRealtime(){
           if(window._shardUnsubs.length) return;   // already attached
@@ -2657,12 +2633,7 @@ DB.syncFromFirebase().then(()=>{
                 // 09-Nov-2026 PERF: localStorage is only a warm-start cache (DB._mem is
                 // the source of truth), and writing MBs of JSON synchronously froze the
                 // screen on every live update. Write it once, a moment later, instead.
-                DB._lsTimers = DB._lsTimers || {};
-                clearTimeout(DB._lsTimers[key]);
-                DB._lsTimers[key] = setTimeout(()=>{
-                  try{ lsSet('dninvest_'+key, JSON.stringify(DB._mem[key])); }
-                  catch(e){ console.log('localStorage cache skipped for',key,'(quota exceeded) — using in-memory only:',e); }
-                }, 2000);
+                DB._lsLater(key);
                 _afterRealtime(key);
               });
               window._shardUnsubs.push(unsub);
@@ -2709,7 +2680,7 @@ DB.syncFromFirebase().then(()=>{
           if(DB._writing[key]>0) return;
           if(doc.exists && doc.data() && doc.data().data){
             const newData = doc.data().data;
-            const existing = JSON.parse(localStorage.getItem('dninvest_'+key)||'[]');
+            const existing = DB.get(key)||[];   // memory copy (localStorage bhar jaaye to wahan khaali milta tha → bekaar redraw)
             if(JSON.stringify(newData) !== JSON.stringify(existing)){
               // Same DB._mem-invalidation bug as rm_messages/eq_risk
               // (24-Aug-2026 fix) — this listener updated localStorage but
@@ -2723,9 +2694,10 @@ DB.syncFromFirebase().then(()=>{
           }
         });
       });
-    }).catch(()=>{ hideSyncBanner(); DB.load(); refreshDash(); updateBadges(); populateRmDropdowns(); checkAnnouncement(); checkFollowupAlert(); updateMsgBadge(); checkRmReply(); });
+      DB._warmStop();   // asli listeners lag chuke
+    }).catch(()=>{ DB._warmStop(); hideSyncBanner(); DB.load(); refreshDash(); populateRmDropdowns(); checkAnnouncement(); checkFollowupAlert(); updateMsgBadge(); checkRmReply(); });
   } else {
-    DB.load(); refreshDash(); updateBadges(); populateRmDropdowns(); checkAnnouncement(); checkFollowupAlert();
+    DB.load(); refreshDash(); populateRmDropdowns(); checkAnnouncement(); checkFollowupAlert();
   }
 
   const segs = CU.segments||[];
@@ -2747,20 +2719,11 @@ DB.syncFromFirebase().then(()=>{
     if(el) el.style.display=hasEq?'flex':'none';
   });
   if(eqSec) eqSec.style.display=hasEq?'':'none';
-  ['mf-clients','mf-followup','mf-sip','mf-nocall','mf-txns'].forEach(id=>{
+  ['mf-clients','mf-followup','mf-nocall','mf-txns'].forEach(id=>{
     const el=document.getElementById('nav-'+id);
     if(el) el.style.display=hasMf?'flex':'none';
   });
   if(mfSec) mfSec.style.display=hasMf?'':'none';
-  // SIP Tracker — removed from the sidebar entirely (20-Aug-2026, user
-  // request: "sip tracker ki jarurat nahi hai pura hata de left menu se
-  // bhi"). Forced hidden unconditionally, overriding the hasMf-based show
-  // logic above — the underlying nav link and page markup still live in
-  // index.html (not touched this session, only app-1.js was uploaded), so
-  // if a full code-level removal from index.html is wanted later, that file
-  // needs to be shared too. For now this makes the item disappear for every
-  // role, with no route to reach the page.
-  { const sipNav=document.getElementById('nav-mf-sip'); if(sipNav) sipNav.style.display='none'; }
   // MF Prospects: admin always sees it; a regular RM only sees it if explicitly
   // granted access (mf_prospects_access) — Admin decides who gets this, same
   // pattern as risk_upload/backoffice_access/mf_desk_access.
@@ -2785,7 +2748,7 @@ DB.syncFromFirebase().then(()=>{
   // but get no other access — everything else in the sidebar stays hidden.
   if(CU.role==='mf_desk'){
     ['nav-dashboard','nav-leads','nav-seminars',
-     'nav-mf-clients','nav-mf-followup','nav-mf-sip','nav-mf-nocall',
+     'nav-mf-clients','nav-mf-followup','nav-mf-nocall',
      'nav-reports','nav-activity-log'].forEach(id=>{
       const el=document.getElementById(id);
       if(el) el.style.display='none';
@@ -2802,7 +2765,7 @@ DB.syncFromFirebase().then(()=>{
   if(CU.role==='backoffice'){
     ['nav-dashboard','nav-leads','nav-seminars',
      'nav-eq-followup','nav-eq-notrade','nav-eq-nocall','nav-eq-demat',
-     'nav-mf-followup','nav-mf-sip','nav-mf-nocall','nav-mf-txns',
+     'nav-mf-followup','nav-mf-nocall','nav-mf-txns',
      'nav-other-products','nav-reports','nav-activity-log',
      'nav-announcements','nav-admin','nav-duplicates'].forEach(id=>{
       const el=document.getElementById(id);
@@ -2884,7 +2847,6 @@ DB.syncFromFirebase().then(()=>{
 
   populateRmDropdowns();
   refreshDash();
-  updateBadges();
 
   // MF Desk lands directly on MF Transactions — Dashboard isn't relevant to
   // this scoped role and its nav item is hidden, so don't leave them on it.
@@ -2947,9 +2909,6 @@ function getMyLeads(){
   if(CU.role==='admin') return all;
   const dealers=[...new Set([...(CU.eq_dealers||[CU.name]),...(CU.mf_dealers||[CU.name])])].map(d=>d.trim().toUpperCase());
   return all.filter(c=>dealers.includes((c.rm||'').trim().toUpperCase()));
-}
-function getAllRMs(){
-  return (DB.get('users')||[]).filter(u=>u.active!==false).map(u=>u.name);
 }
 function getSegRMs(seg){
   // Excludes 'mf_desk' and 'backoffice' — both are back-office roles, not actual
@@ -3098,7 +3057,6 @@ function showPage(id){
   else if(id==='eq-squareoff') renderSquareoff();
   else if(id==='eq-nocall') renderNoCall('equity');
   else if(id==='mf-nocall') renderNoCall('mf');
-  else if(id==='mf-sip') renderSip();
   else if(id==='mf-txns'){ renderMfTxnPage(); }
   else if(id==='mf-prospects'){ mfpPage=1; renderMfProspects(); }
   else if(id==='eq-demat'){ renderEqDematPage(); if(CU&&CU.role==='admin') autoAddNewDematAccounts(); }
@@ -3128,7 +3086,7 @@ function updateMobileNav(id){
     'eq-clients':'mnav-eq','eq-notrade':'mnav-eq','eq-nocall':'mnav-eq','eq-demat':'mnav-eq',
     'eq-squareoff':'mnav-sq',
     'eq-followup':'mnav-fu','mf-followup':'mnav-fu',
-    'mf-clients':'mnav-mf','mf-sip':'mnav-mf','mf-nocall':'mnav-mf','mf-txns':'mnav-mf',
+    'mf-clients':'mnav-mf','mf-nocall':'mnav-mf','mf-txns':'mnav-mf',
     'announcements':'mnav-ann'
   };
   document.querySelectorAll('.mnav-item').forEach(b=>b.classList.remove('active'));
@@ -3819,7 +3777,24 @@ function dashShowMoreToggle(extraId, btnWrapId, extraCount){
   if(btn) btn.textContent = isHidden ? '▲ Show Less' : `▼ Show ${extraCount} More`;
 }
 
+// 22-Dec-2026 SPEED: refreshDash() app me 60+ jagah se bulaya jaata hai (har save,
+// har live update). Dashboard khula na ho to poora dashboard peeche banana bekaar
+// tha — ab sirf badges turant, aur aaj ka Active/Inactive + MF snapshot 3 sec baad.
+// Dashboard kholte hi showPage() use hamesha taaza banata hai.
+let _dashSoonT, _dashHiddenT;
+function _dashSoon(){ clearTimeout(_dashSoonT); _dashSoonT=setTimeout(()=>{ if(CU) refreshDash(); },200); }
 function refreshDash(){
+  clearTimeout(_dashHiddenT);
+  if(getCurrentPageId()==='dashboard'){ _refreshDashNow(); return; }
+  updateBadges();
+  _dashHiddenT=setTimeout(()=>{
+    if(!CU) return;
+    const segs=CU.segments||[];
+    try{ scheduleBdayFlush(); }catch(e){}
+    try{ if(segs.includes('equity')) renderEqActivityTrend(getActiveEqClients()); if(segs.includes('mf')) renderMfAumTrend(); }catch(e){ console.log('snapshot refresh err',e); }
+  },3000);
+}
+function _refreshDashNow(){
   try{ if(window.BO) BO.renderDashCard(); }catch(_){}
   try{ scheduleBdayFlush(); }catch(e){}   // un-synced birthday "Sent" stamps dobara bhejo
   const eq = getMyEqClients();
@@ -4382,12 +4357,6 @@ function showEqActivityRmClients(rmName){
   );
 }
 
-function filterEqActivityByRm(rmName){
-  const sel = document.getElementById('eqActivityRmFilter');
-  if(sel){ sel.value = rmName; onEqActivityRmFilterChange(); }
-  const card = document.getElementById('eqActivityCard');
-  if(card) card.scrollIntoView({behavior:'smooth', block:'center'});
-}
 
 // rmName (optional, admin-only): when passed, shows that specific RM's own
 // day-by-day history (their own login scope) instead of the admin's 'ALL'
@@ -4562,7 +4531,6 @@ function updateBadges(){
   updateSeminarBlink();
   document.getElementById('nb-eq').textContent=eq.length;
   document.getElementById('nb-mf').textContent=mf.length;
-  document.getElementById('nb-sip').textContent=mf.filter(c=>c.sip_amount>0).length;
   const eqf=activeEq.filter(c=>c.next_call&&c.next_call<=today()).length;
   const mff=mf.filter(c=>c.next_call&&c.next_call<=today()).length;
   document.getElementById('nb-eqf').textContent=eqf;
@@ -4616,36 +4584,6 @@ function filterEq(){ eqPage=1; renderEqTable(); }
 // the last keystroke before actually re-rendering.
 let _filterEqT;
 function filterEqDebounced(){ clearTimeout(_filterEqT); _filterEqT=setTimeout(filterEq,200); }
-function toggleFuFilterMenu(seg){
-  const menu = document.getElementById(seg+'-fu-menu');
-  if(!menu) return;
-  const isOpen = menu.style.display==='block';
-  document.querySelectorAll('.fu-filter-menu').forEach(m=>m.style.display='none');
-  if(!isOpen){
-    const anchor = menu.parentElement;
-    const r = anchor.getBoundingClientRect();
-    menu.style.position='fixed';
-    menu.style.top=(r.bottom)+'px';
-    menu.style.left='auto';
-    menu.style.right=(window.innerWidth-r.right)+'px';
-    menu.style.display='block';
-    setTimeout(()=>{
-      document.addEventListener('click', function closeMenu(){
-        menu.style.display='none';
-        document.removeEventListener('click', closeMenu);
-      }, {once:true});
-    },0);
-  } else {
-    menu.style.display='none';
-  }
-}
-function setFuFilter(seg,val){
-  const sel = document.getElementById(seg+'-followup-filter');
-  if(sel){ sel.value = val; }
-  const menu = document.getElementById(seg+'-fu-menu');
-  if(menu) menu.style.display='none';
-  if(seg==='eq') filterEq(); else filterMf();
-}
 function sortEqTable(colIndex){
   if(eqSortField===colIndex) eqSortDir = -eqSortDir;
   else { eqSortField=colIndex; eqSortDir=1; }
@@ -4794,17 +4732,18 @@ function enableColResize(tid){
 // Sirf desktop (>800px) — phone par itne column fix karne se jagah hi nahi bachti.
 // stickyLeftCols(table, headerRegex) → us header tak (usko milake) sab fix.
 // ══════════════════════════════════════════
+let _stkWinW=window.innerWidth;   // resize par badalta hai
 function stickyLeftCols(tbl, upToHeader){
   if(!tbl) return;
-  // pehle ka sticky saaf karo (re-render / mobile)
-  tbl.querySelectorAll('.stk').forEach(c=>{ c.classList.remove('stk','stk-last'); c.style.left=''; });
-  if(window.innerWidth<=800) return;
-  const hr=tbl.querySelector('thead tr'); if(!hr) return;
+  // pehle ka sticky saaf karne wala (re-render / mobile)
+  const clear=()=>{ tbl._stkSig=''; tbl.querySelectorAll('.stk').forEach(c=>{ c.classList.remove('stk','stk-last'); c.style.left=''; }); };
+  if(_stkWinW<=800){ clear(); return; }
+  const hr=tbl.querySelector('thead tr'); if(!hr){ clear(); return; }
   const ths=[...hr.children];
-  if(!tbl.offsetParent && !tbl.closest('.page.active')) { tbl._stkPending=true; return; }   // chhupe page par widths 0 — page khulne par lagega
+  if(!tbl.closest('.page.active') && !tbl.offsetParent) { tbl._stkPending=true; return; }   // chhupe page par widths 0 — page khulne par lagega
   const norm=t=>String(t||'').replace(/[▲▼⬍↕⇅·\s]+/g,' ').trim();
   const n=ths.findIndex(th=>upToHeader.test(norm(th.textContent)))+1;
-  if(n<=0) return;
+  if(n<=0){ clear(); return; }
   // widths: fixed-layout table ke <col> se (exact, zoom-safe), warna header ki width se
   const cols=[...tbl.querySelectorAll('colgroup col')];
   const lefts=[]; let left=0;
@@ -4813,6 +4752,12 @@ function stickyLeftCols(tbl, upToHeader){
     const cw = cols[i] && parseFloat(cols[i].style.width);
     left += (cw>0 ? cw : ths[i].offsetWidth);
   }
+  // 22-Dec-2026 SPEED: ek render me ye 2-3 baar bulaya jaata hai. Widths aur rows
+  // wahi hain aur sab cell pehle se fix hain to dobara kuch mat karo.
+  const sig=n+'|'+lefts.join()+'|'+tbl.rows.length;
+  const live=tbl.getElementsByClassName('stk');
+  if(tbl._stkSig===sig && live.length===tbl._stkCnt) return;
+  clear();
   tbl.querySelectorAll('tr').forEach(tr=>{
     let ci=0;
     for(const cell of tr.children){
@@ -4823,6 +4768,7 @@ function stickyLeftCols(tbl, upToHeader){
       ci++;
     }
   });
+  tbl._stkSig=sig; tbl._stkCnt=live.length;
 }
 // Kis table me kahan tak fix karna hai. Jo yahan nahi, unme default: pehla
 // Client / Name / Investor column (aur usse pehle ke Date/Code/checkbox).
@@ -4859,7 +4805,7 @@ function stickyForTable(tid){
   const m=map[tid]; if(!m) return;
   stickyLeftCols(document.querySelector('#'+m[0]+' table'), m[1]);
 }
-window.addEventListener('resize', ()=>{ clearTimeout(window._stkT); window._stkT=setTimeout(()=>{ try{ restickAll(); }catch(_){} },200); });
+window.addEventListener('resize', ()=>{ _stkWinW=window.innerWidth; clearTimeout(window._stkT); window._stkT=setTimeout(()=>{ try{ restickAll(); }catch(_){} },200); });
 let _rz=null;
 function _rzStart(e,tid,col,key,W){
   e.preventDefault(); e.stopPropagation();
@@ -5715,7 +5661,7 @@ async function confirmAddEquityToMf(){
   });
   closeModal('addToMfModal');
   toast(`✅ "${eq.name}" added to Mutual Fund (RM: ${mfRm})! Equity record kept.`,'success');
-  renderMfTable(); refreshDash(); updateBadges();
+  renderMfTable(); refreshDash();
 }
 
 // Lead → MF conversion via modal (PAN + Minor checkbox, like Add-to-MF).
@@ -5770,7 +5716,7 @@ async function confirmConvertLeadMf(){
   await DB.deleteClient('leads',id);
   closeModal('convertMfModal');
   toast(`✅ "${lead.name}" converted to MF Investor${isMinor?' (Minor)':''}!`,'success');
-  renderLeadsTable(); renderMfTable(); refreshDash(); updateBadges();
+  renderLeadsTable(); renderMfTable(); refreshDash();
 }
 
 async function convertLead(id,seg){
@@ -6042,7 +5988,7 @@ function renderSeminarsTable(){
   cont.innerHTML=h;
   }catch(e){
     console.error('renderSeminarsTable error:', e);
-    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('sip-table')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
+    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
     if(_errCont) _errCont.innerHTML = '<div style="text-align:center;padding:36px;color:var(--red)">⚠️ Error loading data: '+(e.message||e)+'</div>';
   }
 }
@@ -6354,42 +6300,9 @@ async function addSeminarAttendeesToLeads(){
 
 // ── End Seminar → Lead helpers ───────────────────────────────────────────────
 
-async function setAttendeeStatus(attendeeId,status){
-  await DB.mutateSeminar(currentSeminarId, sem=>{
-    const a=(sem.attendees||[]).find(x=>x.id===attendeeId);
-    if(!a) return false;
-    a.status=status;
-    sem.updated=today();
-  });
-  renderSeminarsTable();
-}
 
-async function setAttendeeRsvp(attendeeId,rsvp){
-  await DB.mutateSeminar(currentSeminarId, sem=>{
-    const a=(sem.attendees||[]).find(x=>x.id===attendeeId);
-    if(!a) return false;
-    a.rsvp=rsvp;
-    sem.updated=today();
-  });
-}
 
-async function setAttendeeCount(attendeeId,val){
-  await DB.mutateSeminar(currentSeminarId, sem=>{
-    const a=(sem.attendees||[]).find(x=>x.id===attendeeId);
-    if(!a) return false;
-    a.expected_count = val===''?null:parseInt(val);
-    sem.updated=today();
-  });
-}
 
-async function setAttendeeRemarks(attendeeId,val){
-  await DB.mutateSeminar(currentSeminarId, sem=>{
-    const a=(sem.attendees||[]).find(x=>x.id===attendeeId);
-    if(!a) return false;
-    a.remarks = val;
-    sem.updated=today();
-  });
-}
 
 // Admin-only: RM ko table se hi change karo (equity + mf dono RMs). Client-linked
 // attendee ho to master record ka RM bhi sync ho jata hai.
@@ -7119,7 +7032,7 @@ async function confirmDeleteClient(id, seg, name){
   closeModal('viewModal');
   toast('Client deleted','success');
   if(seg==='equity') renderEqTable(); else renderMfTable();
-  refreshDash(); updateBadges();
+  refreshDash();
 }
 
 function rmFieldHtml(seg, c, label){
@@ -7855,69 +7768,6 @@ function viewLeadCalls(id){
   document.getElementById('viewModal').classList.add('open');
 }
 
-function logCall(id,seg){
-  currentCallTarget={id,seg};
-  if(seg==='lead'){
-    const leads=DB.get('leads')||[];
-    const c=leads.find(x=>x.id===id);
-    if(!c) return;
-    document.getElementById('callModalTitle').textContent='Log Call — '+c.name+' (Lead)';
-    document.getElementById('callModalBody').innerHTML=`
-      <div class="form-row">
-        <div class="form-field"><label>Call Date</label><input id="cl_date" type="date" value="${_clampLC(today())}"${_lcAttr()}></div>
-        <div class="form-field"><label>Call Status</label><select id="cl_status">
-          <option>Done</option><option>No Answer</option><option>Callback Requested</option><option>Pending</option></select></div>
-      </div>
-      <div class="form-row full">
-        <div class="form-field"><label>Call Notes</label>
-          <textarea id="cl_note" placeholder="What was discussed? Any commitment made?" rows="4"></textarea></div>
-      </div>
-      <div class="form-row">
-        <div class="form-field"><label>Next Call Date</label><input id="cl_next" type="date" value="${_clampNCWork(addDays(today(),7))}"${_ncAttr()}></div>
-        <div class="form-field"><label>Follow-up Status</label><select id="cl_followup">
-          <option ${c.followup_status==='Pending'?'selected':''}>Pending</option>
-          <option ${c.followup_status==='Done'?'selected':''}>Done</option>
-          <option ${c.followup_status==='Not Required'?'selected':''}>Not Required</option>
-          <option ${c.followup_status==='Not Interested'?'selected':''}>Not Interested</option>
-          <option ${c.followup_status==='Call Not Received'?'selected':''}>Call Not Received</option>
-          <option ${c.followup_status==='Call Not Connected'?'selected':''}>Call Not Connected</option>
-          <option ${c.followup_status==='Call After Some Time'?'selected':''}>Call After Some Time</option>
-          <option ${c.followup_status==='Interested In SIP'?'selected':''}>Interested In SIP</option>
-          <option ${c.followup_status==='Interested In Lumpsum'?'selected':''}>Interested In Lumpsum</option>
-          <option ${c.followup_status==='Interested In Other Product'?'selected':''}>Interested In Other Product</option>
-          <option ${c.followup_status==='Open Demat Account'?'selected':''}>Open Demat Account</option>
-          <option ${c.followup_status==='Come To Office'?'selected':''}>Come To Office</option>
-        </select></div>
-      </div>`;
-    document.getElementById('callModal').classList.add('open');
-    return;
-  }
-  const clients=DB.get(seg==='equity'?'eq_clients':'mf_clients')||[];
-  const c=clients.find(x=>x.id===id);
-  if(!c) return;
-  document.getElementById('callModalTitle').textContent='Log Call — '+c.name;
-  document.getElementById('callModalBody').innerHTML=`
-    <div class="form-row">
-      <div class="form-field"><label>Call Date</label><input id="cl_date" type="date" value="${_clampLC(today())}"${_lcAttr()}></div>
-      <div class="form-field"><label>Call Status</label><select id="cl_status">
-        <option>Done</option><option>No Answer</option><option>Callback Requested</option><option>Pending</option></select></div>
-    </div>
-    <div class="form-row full">
-      <div class="form-field"><label>Call Notes</label>
-        <textarea id="cl_note" placeholder="What was discussed? Any commitment made?" rows="4"></textarea></div>
-    </div>
-    ${seg==='equity'?famSpokeHtml('cl'):''}
-    <div class="form-row">
-      <div class="form-field"><label>Next Call Date</label><input id="cl_next" type="date" value="${_clampNCWork(addDays(today(),7))}"${_ncAttr()}></div>
-      <div class="form-field"><label>Follow-up Status</label><select id="cl_followup">${seg==='equity'?`
-        <option>NOT INTERESTED</option><option>CALL NOT RECEIVED</option><option>CALL LATER</option>
-        <option>TRADE</option><option>INTERESTED IN OTHER PRODUCT</option><option>POSITIVE</option><option>WRONG NUMBER</option><option>OPEN DEMAT ACCOUNT</option>`:`
-        <option>NOT INTERESTED</option><option>CALL NOT RECEIVED</option><option>CALL LATER</option>
-        <option>INTERESTED IN SIP</option><option>INTERESTED IN LUMPSUM</option><option>INTERESTED IN OTHER PRODUCT</option>`}
-      </select></div>
-    </div>`;
-  document.getElementById('callModal').classList.add('open');
-}
 
 async function saveCallLog(){
   if(!currentCallTarget) return;
@@ -8055,30 +7905,6 @@ async function saveCallLog(){
 let currentBusinessTarget = null;
 let editingBusinessId = null;
 
-function openBusinessModal(clientId, clientName){
-  currentBusinessTarget = {id: clientId, name: clientName};
-  editingBusinessId = null;
-  document.getElementById('businessModalTitle').textContent = 'Add Business — ' + clientName;
-  const clientWrap=document.getElementById('biz_client_wrap'); if(clientWrap) clientWrap.style.display='none';
-  const rmNoteWrap=document.getElementById('biz_rm_note_wrap'); if(rmNoteWrap) rmNoteWrap.style.display='none';
-  const mfNoteWrap=document.getElementById('biz_mfdesk_note_wrap'); if(mfNoteWrap) mfNoteWrap.style.display='none';
-  ['biz_type','biz_amount','biz_target_fund'].forEach(fid=>{
-    const el=document.getElementById(fid);
-    if(!el) return;
-    el.disabled=false; el.style.background=''; el.style.cursor='';
-  });
-  document.getElementById('biz_type').value = 'Lumpsum';
-  document.getElementById('biz_amount').value = '';
-  const bfEl=document.getElementById('biz_fund'); if(bfEl) bfEl.value='';
-  const btEl=document.getElementById('biz_target_fund'); if(btEl) btEl.value='';
-  const fpEl=document.getElementById('biz_firstpay'); if(fpEl) fpEl.checked=false;
-  const sdEl=document.getElementById('biz_startdate'); if(sdEl) sdEl.value='';
-  bondFill('biz', {});
-  toggleBizTarget();
-  document.getElementById('biz_date').value = today();
-  const bsResetEl=document.getElementById('biz_source'); if(bsResetEl) bsResetEl.value='';
-  document.getElementById('businessModal').classList.add('open');
-}
 
 async function saveBusinessEntry(){
   if(!currentBusinessTarget) return;
@@ -8450,18 +8276,6 @@ function toggleBizTarget(){
   }
 }
 
-// Jumps straight to the MF Transactions page with the Type pre-selected and
-// focus on client search — used by the Dashboard "Don't Forget" reminder card
-// so logging a Redemption / SIP Stop takes one click instead of three.
-function quickMfTxn(type){
-  showPage('mf-txns');
-  setTimeout(()=>{
-    const sel=document.getElementById('mftxn-type');
-    if(sel) sel.value=type;
-    const search=document.getElementById('mftxn-client-search');
-    if(search) search.focus();
-  }, 50);
-}
 
 function renderMfTxnPage(){
   mfTxnSelectedClient = null;
@@ -9839,6 +9653,8 @@ const MFTXN_SOURCE_COLOR = {
   const IDS=['mftxn-source','mftxn-source-filter','biz_source'];
   const EXTRA=['Sharekhan','Self','India Bond'];   // 21-Dec-2026: India Bond (bond platform) added
   function paint(sel){
+    if(sel._painted===sel.value) return;
+    sel._painted=sel.value;
     const c=MFTXN_SOURCE_COLOR[sel.value];
     if(c){
       sel.style.background=c+'1F'; sel.style.color=c;
@@ -10604,6 +10420,31 @@ function exportEqDemat(){
 }
 
 // ══════════════════════════════════════════
+// LAMBI LIST — SCROLL KE SAATH ROWS (22-Dec-2026 SPEED)
+// 2,700 rows ek saath banane me page kai second atakta tha. Pehle 150 rows turant,
+// baaki neeche scroll karte hi apne aap judti jaati hain. Sorting / count / search
+// hamesha POORE data par chalte hain (data-level), sirf dikhne wali rows der se banti hain.
+// ══════════════════════════════════════════
+const LAZY_ROWS=150;
+function lazyRows(cont, rows){
+  if(rows.length<=LAZY_ROWS) return;
+  const tbl=cont.querySelector('table'), tb=tbl&&tbl.tBodies[0]; if(!tb) return;
+  tbl.dataset.lazy='1';
+  let next=LAZY_ROWS;
+  const io=new IntersectionObserver(es=>{
+    if(!tbl.isConnected){ io.disconnect(); return; }
+    if(!es.some(e=>e.isIntersecting)){ if(es.some(e=>!e.target.isConnected)){ io.disconnect(); watch(); } return; }   // nishaan wali row hat gayi → nayi aakhri row dekho
+    io.disconnect();
+    tb.insertAdjacentHTML('beforeend', rows.slice(next,next+LAZY_ROWS).join(''));
+    next+=LAZY_ROWS;
+    if(tbl.querySelector('thead .stk')) stickyLeftCols(tbl, stickyRuleFor(tbl));
+    watch();
+  },{root:tbl.closest('.tbl-scroll'), rootMargin:'1500px 0px'});
+  const watch=()=>{ if(next<rows.length && tb.lastElementChild) io.observe(tb.lastElementChild); };
+  watch();
+}
+
+// ══════════════════════════════════════════
 // FOLLOW-UP PAGES
 // ══════════════════════════════════════════
 function renderFollowup(group){
@@ -10672,9 +10513,10 @@ function renderFollowup(group){
     <th>Actions</th>
     </tr></thead><tbody>`;
 
+  const _rows=[];
   data.forEach(c=>{
     const isOver=c.next_call&&c.next_call<t;
-    h+=`<tr class="${isOver?'row-alert':''}" data-client-id="${c.id}">
+    _rows.push(`<tr class="${isOver?'row-alert':''}" data-client-id="${c.id}">
       <td style="font-weight:600">${c.name}</td>
       <td><a href="tel:${c.mobile}" style="color:var(--navy);text-decoration:none">${c.mobile||'—'}</a></td>
       <td>${c.rm||'—'}</td>
@@ -10685,13 +10527,14 @@ function renderFollowup(group){
       <td>
         <button class="btn-icon" onclick="editClient('${c.id}','${seg==='equity'?'equity':'mf'}')" title="Edit">✏️</button>
         ${c.mobile?`<a href="https://wa.me/91${c.mobile}" target="_blank" class="btn-icon" title="WhatsApp">💬</a>`:''}
-      </td></tr>`;
+      </td></tr>`);
   });
-  h+='</tbody></table></div></div>';
+  h+=_rows.slice(0,LAZY_ROWS).join('')+'</tbody></table></div></div>';
   cont.innerHTML=h;
+  lazyRows(cont,_rows);
   }catch(e){
     console.error('renderFollowup error:', e);
-    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('sip-table')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
+    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
     if(_errCont) _errCont.innerHTML = '<div style="text-align:center;padding:36px;color:var(--red)">⚠️ Error loading data: '+(e.message||e)+'</div>';
   }
 }
@@ -10754,9 +10597,10 @@ function renderNoTrade(){
     ${sortTh('Asset Value','nt','asset_value','num','renderNoTrade')}
     <th>Actions</th>
     </tr></thead><tbody>`;
+  const _rows=[];
   data.forEach(c=>{
     const cls=c.daysAgo>=180?'row-alert':c.daysAgo>=90?'row-inactive':'';
-    h+=`<tr class="${cls}">
+    _rows.push(`<tr class="${cls}">
       <td>${c.code||'—'}</td>
       <td style="font-weight:600">${c.name}</td>
       <td><a href="tel:${c.mobile}" style="color:var(--navy);text-decoration:none">${c.mobile||'—'}</a></td>
@@ -10767,13 +10611,14 @@ function renderNoTrade(){
       <td>
         ${CU.role!=='backoffice'?`<button class="btn-icon" onclick="editClient('${c.id}','equity')" title="Edit">✏️</button>`:''}
         ${c.mobile?`<a href="https://wa.me/91${c.mobile}" target="_blank" class="btn-icon">💬</a>`:''}
-      </td></tr>`;
+      </td></tr>`);
   });
-  h+='</tbody></table></div></div>';
+  h+=_rows.slice(0,LAZY_ROWS).join('')+'</tbody></table></div></div>';
   cont.innerHTML=h;
+  lazyRows(cont,_rows);
   }catch(e){
     console.error('renderNoTrade error:', e);
-    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('sip-table')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
+    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
     if(_errCont) _errCont.innerHTML = '<div style="text-align:center;padding:36px;color:var(--red)">⚠️ Error loading data: '+(e.message||e)+'</div>';
   }
 }
@@ -10851,12 +10696,13 @@ function renderNoCall(seg){
     ${sortTh('Next Call',ncKey,'next_call','date',`()=>renderNoCall('${seg}')`)}
     <th>Actions</th>
     </tr></thead><tbody>`;
+  const _rows=[];
   data.forEach(c=>{
     const d=c.daysAgo;
     const cls = d===null||d>=180 ? 'row-alert' : d>=90 ? 'row-inactive' : '';
     const dayLabel = d===null ? '—' : d+'d';
     const dayColor = d===null||d>=180 ? 'var(--red)' : d>=90 ? 'var(--orange)' : 'var(--gold)';
-    h+=`<tr class="${cls}">
+    _rows.push(`<tr class="${cls}">
       <td>${(seg==='equity'?c.code:c.pan)||'—'}</td>
       <td style="font-weight:600">${c.name}</td>
       <td><a href="tel:${c.mobile}" style="color:var(--navy);text-decoration:none">${c.mobile||'—'}</a></td>
@@ -10867,13 +10713,14 @@ function renderNoCall(seg){
       <td>
         <button class="btn-icon" onclick="editClient('${c.id}','${seg==='equity'?'equity':'mf'}')" title="Edit">✏️</button>
         ${c.mobile?`<a href="https://wa.me/91${c.mobile}" target="_blank" class="btn-icon" title="WhatsApp">💬</a>`:''}
-      </td></tr>`;
+      </td></tr>`);
   });
-  h+='</tbody></table></div></div>';
+  h+=_rows.slice(0,LAZY_ROWS).join('')+'</tbody></table></div></div>';
   cont.innerHTML=h;
+  lazyRows(cont,_rows);
   }catch(e){
     console.error('renderNoCall error:', e);
-    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('sip-table')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
+    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
     if(_errCont) _errCont.innerHTML = '<div style="text-align:center;padding:36px;color:var(--red)">⚠️ Error loading data: '+(e.message||e)+'</div>';
   }
 }
@@ -11073,59 +10920,6 @@ function addAsMfInvestor(eqClientId){
   document.getElementById('clientModal').classList.add('open');
 }
 
-function renderSip(){
-  try{
-  const mf=getMyMfClients();
-  const sipClients=mf.filter(c=>c.sip_amount>0);
-  const totalAUM=mf.reduce((s,c)=>s+(parseFloat(c.aum)||0),0);
-  const totalSIP=sipClients.reduce((s,c)=>s+(parseFloat(c.sip_amount)||0),0);
-  const totalCount=sipClients.reduce((s,c)=>s+(parseInt(c.sip_count)||0),0);
-
-  document.getElementById('sipStats').innerHTML=
-    `<div class="stat-card teal"><div class="stat-n">${sipClients.length}</div><div class="stat-l">SIP Clients</div></div>`+
-    `<div class="stat-card gold"><div class="stat-n">₹${fmtNum(totalSIP)}</div><div class="stat-l">Monthly SIP</div></div>`+
-    `<div class="stat-card"><div class="stat-n">${totalCount}</div><div class="stat-l">Total SIP Count</div></div>`+
-    `<div class="stat-card purple"><div class="stat-n">₹${fmtNum(totalAUM)}</div><div class="stat-l">Total AUM</div></div>`;
-
-  let sipData = applySort(sipClients, 'sip', {
-    name:{get:c=>c.name, type:'str'},
-    mobile:{get:c=>c.mobile, type:'str'},
-    rm:{get:c=>c.rm, type:'str'},
-    status:{get:c=>c.status, type:'str'},
-    aum:{get:c=>c.aum, type:'num'},
-    sip_amount:{get:c=>c.sip_amount, type:'num'},
-    sip_count:{get:c=>c.sip_count, type:'num'},
-  });
-  if(!_sortState.sip || !_sortState.sip.field) sipData = sipData.slice().sort((a,b)=>(b.sip_amount||0)-(a.sip_amount||0));
-  let h=`<table><thead><tr>
-    ${sortTh('Name','sip','name','str','renderSip')}
-    ${sortTh('Mobile','sip','mobile','str','renderSip')}
-    ${sortTh('MF RM','sip','rm','str','renderSip')}
-    ${sortTh('Status','sip','status','str','renderSip')}
-    ${sortTh('AUM','sip','aum','num','renderSip')}
-    ${sortTh('SIP/mo','sip','sip_amount','num','renderSip')}
-    ${sortTh('SIP Count','sip','sip_count','num','renderSip')}
-    <th>Actions</th></tr></thead><tbody>`;
-  sipData.forEach(c=>{
-    h+=`<tr class="row-mf">
-      <td style="font-weight:600">${c.name}</td>
-      <td>${c.mobile||'—'}</td>
-      <td>${c.rm||'—'}</td>
-      <td><span class="badge b-investor">${c.status}</span></td>
-      <td>${c.aum?`<a href="#" onclick="openMfAum('${c.id}');return false" style="text-decoration:none;color:var(--navy)" title="Click for Invested / Gain-Loss / XIRR">₹${fmtNum(c.aum)}</a>`:'—'}</td>
-      <td style="font-weight:700;color:var(--teal)">₹${fmtNum(c.sip_amount)}</td>
-      <td>${sipCntCell(c)}</td>
-      <td><button class="btn-icon" onclick="viewClient('${c.id}','mf')">👁</button>
-          <button class="btn-icon" onclick="editClient('${c.id}','mf')">✏️</button></td></tr>`;
-  });
-  h+='</tbody></table>';
-  document.getElementById('sip-table').innerHTML=`<div class="tbl-wrap"><div class="tbl-scroll">${h}</div></div>`;
-  }catch(e){
-    console.error('renderSip error:', e);
-    const _errCont = document.getElementById('eqnc-content')||document.getElementById('mfnc-content')||document.getElementById('nt-content')||document.getElementById('sip-table')||document.getElementById('seminars-table')||document.getElementById((arguments[0]==='eqf'?'eqf':'mff')+'-content');
-    if(_errCont) _errCont.innerHTML = '<div style="text-align:center;padding:36px;color:var(--red)">⚠️ Error loading data: '+(e.message||e)+'</div>';
-  }
-}
 
 // ══════════════════════════════════════════
 // REPORTS
@@ -13096,23 +12890,6 @@ const MA_TYPES = {
   target:  {label:'Target',  icon:'🎯'}
 };
 
-function submitAgendaItem(){
-  const type = document.getElementById('ma-type').value;
-  const textEl = document.getElementById('ma-text');
-  const text = (textEl.value||'').trim();
-  if(!text){ toast('Please type your point first','error'); return; }
-  const item = {
-    id: uid(),
-    type,
-    text,
-    author: CU.name,
-    createdAt: new Date().toISOString()
-  };
-  DB.setClient('meeting_agenda', item);
-  textEl.value = '';
-  toast('Added to agenda','success');
-  renderMeetingAgenda();
-}
 
 async function deleteAgendaItem(id){
   if(!confirm('Remove this item from the agenda?')) return;
@@ -13120,22 +12897,6 @@ async function deleteAgendaItem(id){
   renderMeetingAgenda();
 }
 
-async function clearMeetingAgenda(){
-  const items = DB.get('meeting_agenda') || [];
-  if(items.length === 0){ toast('Agenda is already empty','error'); return; }
-  if(!confirm(`Clear all ${items.length} item(s) for a new meeting?\n\nThey will be saved under Past Meetings, not deleted.`)) return;
-  const archive = DB.get('meeting_agenda_archive') || [];
-  archive.unshift({
-    id: uid(),
-    clearedAt: new Date().toISOString(),
-    clearedBy: CU.name,
-    items
-  });
-  await DB.set('meeting_agenda_archive', archive);
-  await DB.set('meeting_agenda', []);
-  toast('Agenda cleared for the next meeting','success');
-  renderMeetingAgenda();
-}
 
 function toggleMaHistory(id){
   const el = document.getElementById('ma-hist-'+id);
@@ -14894,7 +14655,7 @@ async function doContactImport(){
   if(notFound) cmsg += `, ${notFound} not matched`;
   if(ambiguous) cmsg += `, ${ambiguous} skipped (duplicate name, no match via PAN either)`;
   toast(cmsg, 'success');
-  renderMfTable(); refreshDash(); updateBadges();
+  renderMfTable(); refreshDash();
 
   // Duplicate naam wale rows skip hue (PAN se bhi resolve nahi hue) — inhe manually update karna padega
   if(ambigNames.size){
@@ -15262,7 +15023,7 @@ async function doImport(){
   }
   if(ambigRows.length) _imsg += ` — ${ambigRows.length} rows skipped (same name, 1+ match)`;
   toast(_imsg, 'success');
-  renderMfTable(); refreshDash(); updateBadges();
+  renderMfTable(); refreshDash();
   // Anything we refused to guess at, hand back to the user with the Client ID
   // and PAN so it can be fixed by hand.
   if(ambigRows.length){
@@ -15283,14 +15044,6 @@ async function doImport(){
 // group tick karke merge karta hai; AUM ka sabse bada value rakha jata hai (double
 // nahi), baaki records delete hote hain aur unke khaali fields survivor me bharte hain.
 // ══════════════════════════════════════════
-function _mfDupKey(c){
-  const p = String(c.pan||'').trim().toUpperCase();
-  if(/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(p)) return 'P:'+p;
-  const m = String(c.mobile||'').replace(/\D/g,'').slice(-10);
-  if(m.length===10) return 'M:'+m;
-  const n = String(c.name||'').toUpperCase().replace(/\s+/g,' ').trim();
-  return n ? 'N:'+n : '';
-}
 function findMfDupGroups(){
   // Minors are excluded from duplicate-scanning entirely — a minor legally
   // carries the guardian's PAN (and often the guardian's mobile too, since
@@ -15468,7 +15221,7 @@ async function mergeMfDupsSelected(){
     await DB.deleteClientsBulk('mf_clients', delIds);
     const ovx=document.getElementById('mfDupOverlay'); if(ovx) ovx.remove();
     toast('✅ '+groups.length+' group(s) merged, '+totalDel+' duplicate(s) removed','success');
-    renderMfTable(); refreshDash(); updateBadges();
+    renderMfTable(); refreshDash();
   }catch(e){ toast('Merge failed: '+(e&&e.message||e),'error'); }
 }
 
@@ -15532,7 +15285,7 @@ async function deleteEqBadImportSelected(){
     await DB.deleteClientsBulk('eq_clients', ids);
     const ovx=document.getElementById('eqBadImportOverlay'); if(ovx) ovx.remove();
     toast('✅ '+ids.length+' client(s) deleted','success');
-    renderEqTable(); refreshDash(); updateBadges();
+    renderEqTable(); refreshDash();
   }catch(e){ toast('Delete failed: '+(e&&e.message||e),'error'); }
 }
 
@@ -15884,7 +15637,7 @@ async function fixAllMobiles(){
     if(touched.length) await DB.setClientsBulk(k, touched);
   }
   toast(`✅ ${fixed} clients' mobile numbers fixed (91 removed)`,'success');
-  renderEqTable(); if(typeof renderMfTable==='function') renderMfTable(); refreshDash(); updateBadges();
+  renderEqTable(); if(typeof renderMfTable==='function') renderMfTable(); refreshDash();
 }
 
 // ── Fix Status (Last Trade) — Admin only ───────────────────────────────────
@@ -15934,7 +15687,7 @@ async function fixStatusByLastTrade(){
     date:new Date().toISOString(),
     changes:[{field:'status', old:x.from, new:x.to}] })));
   toast(`✅ ${toFix.length} clients' status updated (${nInact} Inactive, ${nAct} Active)`,'success');
-  renderEqTable(); refreshDash(); updateBadges();
+  renderEqTable(); refreshDash();
 }
 
 // ── Backfill Remarks Streak — Admin only ───────────────────────────────────
@@ -16003,7 +15756,7 @@ async function backfillRemarksStreaks(){
     if(touched.length){ await DB.setClientsBulk(k, touched); summary[k]=touched.length; total+=touched.length; }
   }
   toast(`✅ Remarks streak backfilled — ${total} clients updated (Equity: ${summary.eq_clients}, MF: ${summary.mf_clients})`,'success');
-  renderEqTable(); if(typeof renderMfTable==='function') renderMfTable(); refreshDash(); updateBadges();
+  renderEqTable(); if(typeof renderMfTable==='function') renderMfTable(); refreshDash();
 }
 
 // Entry point for the Equity "Import Excel" file input. Peeks at every sheet's
@@ -16249,7 +16002,7 @@ async function doEqImport(){
   if(closedSkipped) msg += `, ${closedSkipped} Closed skipped (not added)`;
   if(skipped) msg += `, ${skipped} skipped (no name)`;
   toast(msg, 'success');
-  renderEqTable(); refreshDash(); updateBadges();
+  renderEqTable(); refreshDash();
   // naye accounts (Account Opening Date) → Demat A/c Opening me apne aap
   try{ autoAddNewDematAccounts(); }catch(_){}
 
@@ -16481,7 +16234,7 @@ async function doEqBulkUpdate(){
   if(unchanged) msg += `, ${unchanged} already same`;
   if(notFoundRows.length) msg += `, ${notFoundRows.length} Client Code not found`;
   toast(msg, touched.length>0?'success':'error');
-  renderEqTable(); refreshDash(); updateBadges();
+  renderEqTable(); refreshDash();
 
   if(notFoundRows.length){
     setTimeout(()=>{
@@ -16630,7 +16383,7 @@ async function doMfBulkDobUpdate(){
   if(unchanged) msg += `, ${unchanged} already same`;
   if(notFoundRows.length) msg += `, ${notFoundRows.length} not found`;
   toast(msg, updated>0?'success':'error');
-  renderMfTable(); refreshDash(); updateBadges();
+  renderMfTable(); refreshDash();
 
   if(notFoundRows.length){
     setTimeout(()=>{
@@ -16646,6 +16399,7 @@ window._sortState = {};
 function makeSortable(tableSelector){
   const tbl = document.querySelector(tableSelector);
   if(!tbl) return;
+  if(tbl.dataset.lazy) return;   // lambi list ka apna poore-data wala sort hai
   const ths = tbl.querySelectorAll('thead th');
   ths.forEach((th, i) => {
     if(th.textContent.trim() === 'Actions') return;
@@ -16697,12 +16451,11 @@ function makeSortable(tableSelector){
 
 // For follow-up / no-trade / sip tabs, hook into tab switching
 function sortAllVisibleTables(){
-  document.querySelectorAll('.page.active table, .tab-panel.active table, #eqf-content table, #mff-content table, #nt-content table, #sip-table table').forEach((tbl, idx) => {
+  document.querySelectorAll('.page.active table, .tab-panel.active table, #eqf-content table, #mff-content table, #nt-content table').forEach((tbl, idx) => {
     let sel = null;
     if(tbl.closest('#eqf-content')) sel = '#eqf-content table';
     else if(tbl.closest('#mff-content')) sel = '#mff-content table';
     else if(tbl.closest('#nt-content')) sel = '#nt-content table';
-    else if(tbl.closest('#sip-table')) sel = '#sip-table table';
     if(sel) makeSortable(sel);
   });
 }

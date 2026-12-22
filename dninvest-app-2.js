@@ -215,7 +215,6 @@ const CF = (function(){
     else if(tid==='leads'){ leadsPage=1; renderLeadsTable(); }
     else if(tid==='mftxn') renderMfTxnTable();
     else if(tid==='demat') renderEqDematTable();
-    else if(tid==='sip') renderSip();
   }
 
   function _getData(tid){
@@ -671,7 +670,7 @@ const DUP = {
       client_name:rec.name, rm:rec.rm, by:CU.name, date:new Date().toISOString(),
       changes:[{field:'duplicate_cleanup', old:seg==='eq'?rec.code:rec.pan, new:'deleted'}] });
     toast('Deleted: '+rec.name,'success');
-    this.scan(); refreshDash(); updateBadges();
+    this.scan(); refreshDash();
   },
 
   async deleteSelected(){
@@ -692,7 +691,7 @@ const DUP = {
       changes:[{field:'duplicate_cleanup', old:seg==='eq'?r.code:r.pan, new:'deleted'}] })));
     toast(`✅ ${recs.length} duplicate records deleted`,'success');
     this.sel[seg].clear();
-    this.scan(); refreshDash(); updateBadges();
+    this.scan(); refreshDash();
     if(seg==='eq' && typeof renderEqTable==='function') renderEqTable();
     if(seg==='mf' && typeof renderMfTable==='function') renderMfTable();
   },
@@ -1624,7 +1623,7 @@ const BULK = {
     this.sel[seg].clear();
     this._rerender(seg);
     this.hideBar();
-    refreshDash(); updateBadges();
+    refreshDash();
     toast(msg,'success');
   }
 };
@@ -3500,11 +3499,6 @@ function bcCalcAllSegGrandTotal(){
   +'</div>';
 }
 
-function bcToggleAllSegView(){
-  bcAllSegOpen = !bcAllSegOpen;
-  document.getElementById('bcAllSegWrap').style.display = bcAllSegOpen ? '' : 'none';
-  if(bcAllSegOpen) bcRenderAllSegTable();
-}
 
 function bcRenderAllSegTable(){
   var wrap = document.getElementById('bcAllSegTable');

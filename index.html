@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-12-18-en1';
+  const APP_VERSION = '2026-12-22-fast1';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -53,7 +53,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" media="print" onload="this.media='all'">
 <!-- Firebase SDK -->
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -979,7 +979,7 @@ input:focus, select:focus, textarea:focus{
 
 /* Modals — rounder + backdrop blur = premium feel */
 .modal{border-radius:18px}
-.modal-overlay, #announcementPopup{backdrop-filter:blur(3px)}
+/* 22-Dec-2026 SPEED: popup ke peeche ka blur hataya — bhari table par popup atakta tha */
 
 /* Stat numbers slightly bolder for glanceability */
 .stat-card .stat-num, .stat-card b, .stat-card strong{letter-spacing:-.4px}
@@ -1454,10 +1454,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
         <span class="icon">📞</span> Follow-ups
         <span class="nav-badge red" id="nb-mff">0</span>
       </div>
-      <div class="nav-item" onclick="showPage('mf-sip')" id="nav-mf-sip">
-        <span class="icon">🔄</span> SIP Tracker
-        <span class="nav-badge" id="nb-sip">0</span>
-      </div>
       <div class="nav-item" onclick="showPage('mf-nocall')" id="nav-mf-nocall">
         <span class="icon">📵</span> No-Call Alerts
         <span class="nav-badge red" id="nb-mfnc">0</span>
@@ -1651,7 +1647,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
                 <button onclick="eqToolsClose();openEqBulkModal()" id="eqBulkBtn" style="display:none">⇅ Bulk Update <small>RM / PAN / DOB</small></button>
                 <button onclick="eqToolsClose();fixAllMobiles()" id="eqFixMobileBtn" style="display:none">🧹 Fix Mobile <small>remove 91</small></button>
                 <button onclick="eqToolsClose();fixStatusByLastTrade()" id="eqFixStatusBtn" style="display:none">🔄 Fix Status <small>from Last Trade</small></button>
-                <button onclick="eqToolsClose();backfillRemarksStreak()" id="eqBackfillRmkBtn" style="display:none" title="Rebuild the Remarks same-streak count for existing clients from Call Log / Activity Log history">⚠️ Backfill Remarks Streak</button>
+                <button onclick="eqToolsClose();backfillRemarksStreaks()" id="eqBackfillRmkBtn" style="display:none" title="Rebuild the Remarks same-streak count for existing clients from Call Log / Activity Log history">⚠️ Backfill Remarks Streak</button>
               </div>
             </div>
             <button class="eqab-btn eqab-primary" id="eqAddClientBtn" onclick="openAddClient('equity')">＋ Add Client</button>
@@ -1863,15 +1859,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <span class="res-count" id="mff-count"></span>
         </div>
         <div id="mff-content"></div>
-      </div>
-
-      <!-- ── SIP TRACKER ── -->
-      <div class="page" id="page-mf-sip">
-        <div class="page-hdr">
-          <div class="page-title">SIP Tracker</div>
-        </div>
-        <div class="stats-row" id="sipStats"></div>
-        <div class="tbl-wrap"><div class="tbl-scroll" id="sip-table"></div></div>
       </div>
 
       <!-- ── MF TRANSACTIONS ── -->
@@ -3537,9 +3524,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 <div id="syncBanner" style="display:none;position:fixed;top:50px;left:0;right:0;z-index:9999;background:#0d9488;color:#fff;text-align:center;font-size:.78rem;padding:4px 8px;font-weight:600">🔄 Syncing latest data from server…</div>
 
 
-<script src="dninvest-app-1.js?v=2026-12-21-src1"></script>
+<script src="dninvest-app-1.js?v=2026-12-22-fast1"></script>
 
-<script src="dninvest-app-2.js?v=2026-12-21-bond1"></script>
+<script src="dninvest-app-2.js?v=2026-12-22-fast1"></script>
 
 <script src="dninvest-backoffice.js?v=2026-11-19-v1"></script>
 
