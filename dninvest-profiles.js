@@ -248,9 +248,19 @@ window.PROF = (function(){
         const mfh=ix().mfMob.get(m)||[];
         const eqh=ix().eqMob.get(m)||[];
         if(mfh.length===1){ c=mfh[0]; s2='mf'; } else if(eqh.length===1){ c=eqh[0]; s2='equity'; }
+        else {
+          // 22-Dec-2026: parivaar me ek hi mobile kai clients par → naam se pehchano (sirf ek hi mile tab)
+          const k=nameKey(p.name), one=a=>{ const h=k?a.filter(x=>nameKey(x.name)===k):[]; return h.length===1?h[0]:null; };
+          if((c=one(mfh))) s2='mf'; else if((c=one(eqh))) s2='equity';
+        }
       }
     }
     return c ? pairOf(c, s2) : {eq:null, mf:null};
+  }
+  // Jis mobile par kai clients hain aur naam se bhi tay na ho → un clients ka RM profile dekh sake (aur khud Link kare)
+  function mobileIsMine(p){
+    const m=cleanMobile(p.mobile); if(!m) return false;
+    return (ix().mfMob.get(m)||[]).some(c=>canSeeClient(c,'mf')) || (ix().eqMob.get(m)||[]).some(c=>canSeeClient(c,'equity'));
   }
   // Send-log ka index (id se, aur client se — naya pehle). _sends badle to dobara banta hai.
   let _sx={src:null};
@@ -281,7 +291,8 @@ window.PROF = (function(){
   }
   // 🔍 Dheela search (18-Dec-2026): Agarwal = Agrawal = Aggarwal, spaces / dots / +91 ignore,
   // har shabd alag se milta hai (kram koi bhi). CRM client ka naam + mobile bhi search me.
-  const loose = w => String(w||'').toLowerCase().replace(/[^a-z0-9]/g,'').replace(/[aeiou]/g,'').replace(/(.)\1+/g,'$1');
+  const loose = w => String(w||'').toLowerCase().replace(/[^a-z0-9]/g,'').replace(/v/g,'b').replace(/[aeiou]/g,'').replace(/(.)\1+/g,'$1');   // v=b: Vikash = Bikash
+  const nameKey = n => String(n||'').split(/[^A-Za-z0-9]+/).map(loose).filter(Boolean).sort().join(' ');
   function matchQ(hay, q){
     const H=String(hay||'').toLowerCase(), Hd=H.replace(/\D/g,''), Hl=H.split(/[^a-z0-9]+/).map(loose).join(' ');
     return q.split(/\s+/).filter(Boolean).every(t=>{
@@ -305,7 +316,7 @@ window.PROF = (function(){
         // ya link / blank form me uska naam) — chahe client ka MF / equity hamare yahan ho ya na ho.
         // (2) me client CRM me kisi AUR RM ka nikla → profile dikhegi, par us client ki
         // investment (SIP / MF / Equity) nahi — sirf "🔒 mapped to <RM>". (20-Nov-2026)
-        const own = canSeePair(pr);
+        const own = canSeePair(pr) || (!pr.eq && !pr.mf && mobileIsMine(p));
         const sentByMe = (s && same(s.by)) || same(p.rm);
         if(own) return {p, c:pr.mf, e:pr.eq, s};
         if(!sentByMe) return null;
@@ -409,7 +420,7 @@ window.PROF = (function(){
     if($('prof-src') || !$('prof-risk')) return;
     const sel=document.createElement('select'); sel.id='prof-src'; sel.onchange=()=>render();
     sel.style.cssText='padding:7px 8px;border:1px solid var(--border);border-radius:8px';
-    sel.innerHTML='<option value="">All — who filled</option><option value="bad">🚩 Check who filled (RM / computer / same device)</option><option value="rm">🚩 RM login / RM device / RM phone</option><option value="office">🏢 Office internet</option><option value="ok">📱 Client’s phone</option>';
+    sel.innerHTML='<option value="">All — who filled</option><option value="bad">🚩 Check who filled (RM / computer / same device)</option><option value="rm">🚩 RM login / RM device / RM phone</option><option value="office">🏢 Office internet</option><option value="ok">📱 Client’s phone</option><option value="nolink">🔗 Not linked to a CRM client</option>';
     $('prof-risk').after(sel);
     const bt=document.createElement('button'); bt.className='btn btn-outline'; bt.id='prof-rmp';
     bt.style.cssText='border-color:#b91c1c;color:#b91c1c'; bt.textContent='📱 RM Phones';
@@ -444,8 +455,15 @@ window.PROF = (function(){
   function render(){
     ensureSrcFilter();
     const fc=fdevCounts(), sf=($('prof-src')||{}).value||'';
-    const list=rows().map(r=>{ r.w=whoFilled(r.p,fc); return r; })
-      .filter(r=>!sf || (sf==='bad'?r.w.bad : r.w.k===sf));
+    const isLoose = r => !r.c && !r.e && !r.other;
+    const all=rows().map(r=>{ r.w=whoFilled(r.p,fc); return r; });
+    const list=all.filter(r=>!sf || (sf==='nolink'?isLoose(r) : sf==='bad'?r.w.bad : r.w.k===sf));
+    // Admin ko batao: kitni profiles kisi CRM client se judi nahi (unka RM unhe nahi dekh pata)
+    let nl=$('prof-nolink'); const pe=$('prof-pending');
+    if(!nl && pe){ nl=document.createElement('span'); nl.id='prof-nolink'; nl.style.cssText='font-size:.75rem;font-weight:700;color:#b91c1c;cursor:pointer;margin-left:8px';
+      nl.title='Click to see them — open a profile and link it to the client, then the RM can see it';
+      nl.onclick=()=>{ $('prof-search').value=''; const x=$('prof-src'); x.value = x.value==='nolink'?'':'nolink'; render(); }; pe.after(nl); }
+    if(nl){ const n = seeAll() ? all.filter(isLoose).length : 0; nl.textContent = n ? `🔗 ${n} not linked to a CRM client` : ''; }
     const pend=(seeAll() ? _sends : _sends.filter(s=>{ if(String(s.by||'').trim().toLowerCase()===String(CU.name||'').trim().toLowerCase()) return true; const sg=s.seg==='equity'?'equity':'mf'; const c=sg==='equity'?eqClient(s.cid):mfClient(s.cid); return c && canSeeClient(c, sg); }))
       .filter(s=>!s.blank && !filledFor(s));
     const pc=$('prof-pending'); if(pc){ pc.textContent = pend.length ? `⏳ ${pend.length} sent, not filled yet` : ''; pc.style.cursor='pointer'; pc.title='Click — RM-wise sent / filled / pending'; pc.onclick=()=>PROF.summary(); }
@@ -453,7 +471,7 @@ window.PROF = (function(){
     const riskC={Conservative:'#0369a1',Moderate:'#b45309',Aggressive:'#b91c1c'};
     let h=`<table><thead><tr><th>Date</th><th>Client</th><th>Mobile</th><th>RM</th><th>Risk Profile</th><th>Monthly Savings</th><th>Mode</th><th>Planned SIP</th>
       <th title="Client's SIP in CRM right now">Current SIP</th><th title="MF amount invested (principal) — from CRM right now">MF Invested</th><th title="Client's MF value (AUM) in CRM right now">MF Value</th><th title="Equity holding value in CRM right now">Equity Value</th><th title="When the form was sent">At Send (SIP / MF / EQ)</th><th title="Investments with other brokers / banks (client's own answer)">Elsewhere</th><th></th></tr></thead><tbody>`;
-    if(!list.length) h+=`<tr><td colspan="15" style="text-align:center;color:var(--gray);padding:16px">No profiles yet — right-click a client name in MF Investors → 📋 Send Profile Form</td></tr>`;
+    if(!list.length) h+=`<tr><td colspan="15" style="text-align:center;color:var(--gray);padding:16px">${(($('prof-search')||{}).value||'').trim()||sf||($('prof-risk')||{}).value ? 'No profile found for this search / filter'+(seeAll()?'':' — if the client has filled it, ask Admin to link it to the CRM client') : 'No profiles yet — right-click a client name in MF Investors → 📋 Send Profile Form'}</td></tr>`;
     list.forEach((r,i)=>{
       const d=subDate(r.p);
       h+=`<tr style="cursor:pointer" onclick="PROF.detail(${i})">
@@ -579,6 +597,7 @@ window.PROF = (function(){
       ${answersHtml(p)}
       ${CU.role==='admin'?`<div style="text-align:right;margin-top:12px"><button class="btn btn-danger" onclick="PROF.del(${i})">🗑️ Delete Profile</button></div>`:''}`;
     $('profDetailModal').classList.add('open');
+    if($('plink-q')) linkSearch(i);   // isi naam ke CRM clients turant dikhao
   }
   // ── 🔗 Manual link: profile ↔ CRM client ──
   function linkBox(i, r){
@@ -592,8 +611,8 @@ window.PROF = (function(){
         <button class="btn btn-outline" style="padding:3px 9px;font-size:.7rem" onclick="PROF.unlink(${i})">✖ Unlink</button></div>`;
     }
     return `<div style="background:#fff4e5;border:1px solid #f5c98a;border-radius:10px;padding:9px 10px;margin-bottom:10px">
-      <div style="font-size:.76rem;font-weight:800;color:#b45309;margin-bottom:5px">⚠️ This profile is not linked to any CRM client (mobile ${esc(r.p.mobile)} not found). Existing client? Link it:</div>
-      <input id="plink-q" type="text" placeholder="🔍 Search name / PAN / mobile (min 3 letters)" oninput="PROF.linkSearch(${i})" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:8px;font-size:.8rem">
+      <div style="font-size:.76rem;font-weight:800;color:#b45309;margin-bottom:5px">⚠️ This profile is not linked to any CRM client (mobile ${esc(r.p.mobile)} not found, or on more than one client) — so the client’s RM may not see it. Existing client? Click the name below to link:</div>
+      <input id="plink-q" type="text" value="${esc(r.p.name||'')}" placeholder="🔍 Search name / PAN / mobile (min 3 letters)" oninput="PROF.linkSearch(${i})" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:8px;font-size:.8rem">
       <div id="plink-res" style="max-height:220px;overflow:auto;margin-top:5px"></div></div>`;
   }
   function linkCandidates(){
@@ -606,7 +625,7 @@ window.PROF = (function(){
     const q=($('plink-q')?.value||'').trim().toLowerCase(), box=$('plink-res'); if(!box) return;
     if(q.length<3){ box.innerHTML=''; return; }
     const qd=q.replace(/\D/g,'');
-    const hits=linkCandidates().filter(({c})=> c && (String(c.name||'').toLowerCase().includes(q) || String(c.pan||'').toLowerCase().includes(q) || (qd.length>=4 && cleanMobile(c.mobile).includes(qd)))).slice(0,30);
+    const hits=linkCandidates().filter(({c})=> c && (matchQ(c.name, q) || String(c.pan||'').toLowerCase().includes(q) || (qd.length>=4 && cleanMobile(c.mobile).includes(qd)))).slice(0,30);
     if(!hits.length){ box.innerHTML='<div style="font-size:.74rem;color:var(--gray);padding:6px">No client found</div>'; return; }
     box.innerHTML=hits.map(({c,seg})=>{
       const val = seg==='mf' ? 'MF '+money(c.aum)+(+c.sip_amount?' · SIP '+money(c.sip_amount):'') : 'EQ '+money(eqVal(c));
