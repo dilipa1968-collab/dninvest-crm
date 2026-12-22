@@ -7,10 +7,14 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>D N Investment — Seminar Quiz</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script>
+/* 22-Dec-2026 SPEED: Excel library (~1 MB) sirf Host ko chahiye (results download / bank upload).
+   Client ke phone (?play) aur badi screen (?screen) par ab download nahi hoti. */
+if(!/[?&](play|screen)\b/.test(location.search)) document.write('<script async src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"><\/script>');
+</script>
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyALWQ8VJVppX49GPCfcjK0cRlqKoAeRsH0",
@@ -524,6 +528,7 @@ window.QUIZ = (function(){
     var key=name.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
     if(!key){ alert('Please Enter A Valid Bank Name.'); return; }
     try{
+      if(typeof XLSX==='undefined'){ alert('Excel Library Is Still Loading — Please Try Again In A Few Seconds.'); return; }
       var buf=await file.arrayBuffer();
       var wb=XLSX.read(buf,{type:'array'});
       var ws=wb.Sheets[wb.SheetNames[0]];
@@ -2083,12 +2088,6 @@ window.QUIZ = (function(){
     try{ await LINKS().set(upd,{merge:true}); }catch(e){ alert('Update Failed: '+e.message); }
   }
 
-  function closedCard(what){
-    return '<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:30px;text-align:center">'
-      + '<div style="font-size:2.4rem;margin-bottom:10px">🔒</div>'
-      + '<b style="font-size:1.2rem">'+what+' Is Currently Closed</b><br><br>'
-      + '<span style="color:#94a3b8;font-size:.9rem">This Link Opens During The Seminar. Thank You! 🙏</span></div>';
-  }
 
   // boot: play / screen mode run immediately; host inits when its page opens
   function boot(){ if(isPlayMode()) bootPlayer(); else if(isScreenMode()) bootScreen(); }

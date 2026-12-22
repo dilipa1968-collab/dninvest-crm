@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Trades">
 <title>Daily Trade Confirmations — D N Investment</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <!-- Firebase — same project as the CRM, but its OWN 'trade_data' collection
      (like HR's 'hr_data' and the Asset Tracker's 'personal_data'), so daily
      trade volume NEVER touches the CRM's own 'crm_data' sync/load. This page
@@ -370,10 +370,11 @@ async function loadClientRmMap(){
   // uses.
   for(const key of ['eq_clients','mf_clients']){
     let shardsFound = 0, recordsFound = 0;
+    const shardDocs = await Promise.all(Array.from({length:SHARD_COUNT},(_,i)=>fdb.collection('crm_data').doc(key+'__s'+i).get().catch(()=>null)));   // saath-saath
     for(let i=0;i<SHARD_COUNT;i++){
       try{
-        const doc = await fdb.collection('crm_data').doc(key+'__s'+i).get();
-        if(doc.exists){
+        const doc = shardDocs[i];
+        if(doc && doc.exists){
           shardsFound++;
           recordsFound += absorbClientArray((doc.data()||{}).data, nameMap, codeMap);
         }
@@ -401,10 +402,11 @@ async function loadClientRmMap(){
   // client record each.
   for(const coll of ['eq_clients_v2','mf_clients_v2']){
     let shardsFound = 0, recordsFound = 0;
+    const shardDocs = await Promise.all(Array.from({length:SHARD_COUNT},(_,i)=>fdb.collection(coll).doc('s'+i).get().catch(()=>null)));
     for(let i=0;i<SHARD_COUNT;i++){
       try{
-        const doc = await fdb.collection(coll).doc('s'+i).get();
-        if(doc.exists){ shardsFound++; recordsFound += absorbClientArray((doc.data()||{}).data, nameMap, codeMap); }
+        const doc = shardDocs[i];
+        if(doc && doc.exists){ shardsFound++; recordsFound += absorbClientArray((doc.data()||{}).data, nameMap, codeMap); }
       }catch(e){}
     }
     if(shardsFound){
@@ -936,13 +938,38 @@ function clearTradesCache(){
   location.reload();
 }
 
+// 22-Dec-2026 SPEED: pehle sirf mahine ke NAAM dikhane ke liye trade_data ki SAARI
+// files (har mahine ke saare trades) download hoti thi. Ab sirf har mahine ki chhoti
+// "manifest" file aati hai — 'updated' field sirf usi me hota hai, trades wali
+// (__eq0 / __fo0) files me nahi. Bina 'updated' wala mahina chhoot na jaaye isliye
+// 2026 se ab tak ke jo mahine list me nahi aaye unhe naam se alag check karte hain.
+async function listMonths(){
+  const coll = fdb.collection('trade_data');
+  const toMonth = id => id.replace('trades_','').replace('_','-');
+  try{
+    const snap = await coll.orderBy('updated').get();
+    const found = new Set(snap.docs.map(d=>d.id).filter(id=>!id.includes('__')).map(toMonth));
+    if(found.size){
+      const now = new Date(), miss = [];
+      for(let d=new Date(2026,0,1); d<=now; d.setMonth(d.getMonth()+1)){
+        const mk = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+        if(!found.has(mk)) miss.push(mk);
+      }
+      const docs = await Promise.all(miss.map(mk=>coll.doc(monthDocId(mk)).get()));
+      docs.forEach((d,i)=>{ if(d.exists) found.add(miss[i]); });
+      return [...found];
+    }
+  }catch(e){ console.warn('month list (fast) failed, using full read', e); }
+  const snap = await coll.get();
+  return snap.docs.map(d=>d.id).filter(id=>!id.includes('__')).map(toMonth);
+}
+
 async function populateMonthFilter(){
   const sel = document.getElementById('fMonth');
   const cur = sel.value;
   let months = [];
   try{
-    const snap = await fdb.collection('trade_data').get();
-    months = snap.docs.map(d=>d.id).filter(id=>!id.includes('__')).map(id=>id.replace('trades_','').replace('_','-')).sort().reverse();
+    months = (await listMonths()).sort().reverse();
   }catch(e){ console.warn(e); }
   if(!months.length) months = [monthKey(new Date().toISOString())];
   sel.innerHTML = months.map(m=>`<option value="${m}">${m}</option>`).join('');

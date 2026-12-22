@@ -74,7 +74,6 @@ window.BO = (function(){
     return seg==='equity' ? u.bo_eq_access===true : u.bo_mf_access===true;
   }
   function canAddAny(){ return canSeg('equity') || canSeg('mf'); }
-  function canManage(){ return canAddAny(); }
   function canDelete(){ return !!(CU && CU.role==='admin'); }
   // "Apne clients" segment-wise: Equity request → user ke eq_dealers, MF request → mf_dealers.
   // (Pehle dono list mila di thi — kisi ki eq list me doosre RM ka naam ho to uske MF
@@ -147,9 +146,18 @@ window.BO = (function(){
     // Baaki segment → sirf apne clients ki (client ka current RM = user) ya khud ki daali hui.
     return list.filter(r=>canSeg(r.seg) || isMine(r) || r.created_by===CU.name);
   }
+  // 22-Dec-2026 SPEED: har request ke liye 3400 clients ki list shuru se dhoondhi jaati thi
+  // (badge, dashboard card, filter, sort — sab me). Ab id → client ka map (aadhe second tak wahi).
+  const _cm={};
+  function clientMap(key, list){
+    const m=_cm[key], now=Date.now();
+    if(m && m.list===list && now-m.at<500) return m.map;
+    const map=new Map(); list.forEach(x=>{ if(x && !map.has(x.id)) map.set(x.id,x); });
+    _cm[key]={list,at:now,map}; return map;
+  }
   function clientRm(r){
-    const list=DB.get(r.seg==='equity'?'eq_clients':'mf_clients')||[];
-    let c=r.client_id ? list.find(x=>x.id===r.client_id) : null;
+    const key=r.seg==='equity'?'eq_clients':'mf_clients', list=DB.get(key)||[];
+    let c=r.client_id ? (clientMap(key,list).get(r.client_id)||null) : null;
     // 25-Nov-2026: naya account (CRM me nahi tha) — baad me client aa jaye to Code / PAN se uska RM
     if(!c && r.new_client){
       const code=String(r.client_code||'').trim().toUpperCase(), pan=String(r.pan||'').trim().toUpperCase();

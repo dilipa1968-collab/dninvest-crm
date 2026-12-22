@@ -77,12 +77,17 @@ window.PROF = (function(){
   // Invested amount (principal) — AUM import ke aum_detail.inv se
   function investedOf(c){ const v=c && c.aum_detail && +c.aum_detail.inv; return v>0 ? v : 0; }
   function cleanMobile(m){ const d=String(m||'').replace(/\D/g,''); return d.length>10 ? d.slice(-10) : d; }
+  // 22-Dec-2026 SPEED: RM ke har profile ke liye uske saare clients ki list dobara banti thi — ab 1 sec tak wahi
+  let _own={at:0};
+  function mineIds(seg){
+    if(Date.now()-_own.at>1000 || _own.u!==CU) _own={at:Date.now(), u:CU};
+    return _own[seg] || (_own[seg]=new Set((seg==='equity' ? getMyEqClients() : getMyMfClients()).map(x=>x.id)));
+  }
   function canSeeClient(c, seg){
     if(!CU || !c) return false;
     if(CU.role==='admin') return true;
     try{
-      const mine = seg==='equity' ? getMyEqClients() : getMyMfClients();
-      return mine.some(x=>x.id===c.id);
+      return mineIds(seg==='equity'?'equity':'mf').has(c.id);
     }catch(_){ return (c.rm||'').toLowerCase()===(CU.name||'').toLowerCase(); }
   }
   // 25-Nov-2026: Admin jise "All Profiles" permission de (Users → prof_all_access) use saari profiles
@@ -247,10 +252,19 @@ window.PROF = (function(){
     }
     return c ? pairOf(c, s2) : {eq:null, mf:null};
   }
+  // Send-log ka index (id se, aur client se — naya pehle). _sends badle to dobara banta hai.
+  let _sx={src:null};
+  function sendIx(){
+    if(_sx.src===_sends) return _sx;
+    const id=new Map(), cid=new Map();
+    _sends.forEach(x=>{ if(!id.has(x.id)) id.set(x.id,x); (cid.get(x.cid)||cid.set(x.cid,[]).get(x.cid)).push(x); });
+    cid.forEach(a=>a.sort((a,b)=>String(b.at).localeCompare(String(a.at))));
+    return _sx={src:_sends,id,cid};
+  }
   function sendOf(p, pr){
-    if(p.sendId){ const s=_sends.find(x=>x.id===p.sendId); if(s) return s; }
+    if(p.sendId){ const s=sendIx().id.get(p.sendId); if(s) return s; }
     const ids=[p.cid, pr.eq&&pr.eq.id, pr.mf&&pr.mf.id].filter(Boolean); if(!ids.length) return null;
-    return _sends.filter(x=>ids.includes(x.cid)).sort((a,b)=>String(b.at).localeCompare(String(a.at)))[0]||null;
+    return ids.map(c=>(sendIx().cid.get(c)||[])[0]).filter(Boolean).sort((a,b)=>String(b.at).localeCompare(String(a.at)))[0]||null;
   }
   // Form kisne bheja: CRM se bheja → send log ka "by"; blank form → link me RM ka naam
   function senderOf(r){ return (r.s && r.s.by) || (r.p && r.p.blankForm ? (r.p.rm||'') : ''); }
@@ -631,13 +645,22 @@ window.PROF = (function(){
     reopen(r.p._id);
   }
   // ══════ 📊 RM-wise: kitne link bheje / bhare / baaki (20-Nov-2026) ══════
-  function filledFor(s){ return _profiles.some(p=>p.sendId===s.id || (s.cid && p.cid && p.cid===s.cid && subDate(p) && subDate(p).toISOString()>=s.at)); }
+  // sendId ka set + har client ki sabse nayi submission — _profiles badle to dobara
+  let _fx={src:null};
+  function filledFor(s){
+    if(_fx.src!==_profiles){
+      const ids=new Set(), last=new Map();
+      _profiles.forEach(p=>{ ids.add(p.sendId); const d=p.cid && subDate(p); if(d){ const t=d.toISOString(); if(!(last.get(p.cid)>=t)) last.set(p.cid,t); } });
+      _fx={src:_profiles,ids,last};
+    }
+    return _fx.ids.has(s.id) || !!(s.cid && _fx.last.has(s.cid) && _fx.last.get(s.cid)>=s.at);
+  }
   const nk = v => String(v||'').trim().toLowerCase();
   // Profile kisne bhejwayi: send log (sendId) → blank form ka RM → us client ko aakhri bhejne wala → link ka RM
   function senderOfProfile(p){
-    if(p.sendId){ const s=_sends.find(x=>x.id===p.sendId); if(s) return s.by||p.rm||''; }
+    if(p.sendId){ const s=sendIx().id.get(p.sendId); if(s) return s.by||p.rm||''; }
     if(p.blankForm) return p.rm||'';
-    if(p.cid){ const s=_sends.filter(x=>x.cid===p.cid).sort((a,b)=>String(b.at).localeCompare(String(a.at)))[0]; if(s) return s.by||''; }
+    if(p.cid){ const s=(sendIx().cid.get(p.cid)||[])[0]; if(s) return s.by||''; }
     return p.rm||'';
   }
   let _sumRange='all', _sumOpen='';
