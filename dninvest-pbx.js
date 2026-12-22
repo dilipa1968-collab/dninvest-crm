@@ -1237,7 +1237,7 @@ window.PBX = (function(){
     $('pbxv-t-logs').classList.toggle('on',!o); $('pbxv-t-orders').classList.toggle('on',o);
     const k=$('pbxv-k');
     k.innerHTML = o
-      ? '<option value="">All results</option><option value="bad">❌ No call with client</option><option value="after">⏱️ Call only after order</option><option value="try">🟠 Only missed call before order</option><option value="ok">✅ Call before order</option><option value="late">❔ Cannot verify yet</option><option value="nonreco">⚠️ Broker: Non Reconciled</option>'
+      ? '<option value="">All results</option><option value="bad">❌ No call with client</option><option value="after">⏱️ Call only after order</option><option value="try">🟠 Only missed call before order</option><option value="ok">✅ Call before order</option><option value="late">❔ Cannot verify yet</option><option value="nonreco">⚠️ Broker: Non Reconciled</option><option value="nrpend">⏳ Non Reconciled — Call ID / Remark pending</option>'
       : '<option value="">All results</option><option value="bad">❌ No call in PBX</option><option value="try">🟠 Only an attempt</option><option value="short">⚡ Short attempt (20s desk / 60s click-to-call)</option><option value="fam">👪 Verified via family</option><option value="ok">✅ Verified</option><option value="late">❔ Cannot verify yet</option>';
     $('pbxv-exec-w').style.display = o ? '' : 'none';
     $('pbxv-up').style.display = (o && canUse()) ? '' : 'none';
@@ -1416,7 +1416,8 @@ window.PBX = (function(){
   const gapTxt = s => { s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600), m=Math.floor((s%3600)/60); return h?`${h}h ${m}m`:m?`${m} min`:`${s}s`; };
   const isCon = e => /connected/i.test(e.status) && !/not connected/i.test(e.status);
   const isExec = o => /execut/i.test(o.status||'');
-  const isNonReco = o => /non\s*reconcil/i.test(o.reco||'');
+  const isNonReco = o => /(non|not|un)[\s-]*reconcil/i.test(o.reco||'');
+  const nrPending = r => isNonReco(r) && !noteOf(r);      // Call ID / Remark abhi nahi likha
 
   function orderVerdict(o, client, idx){
     const cov = idx && idx.cov[o.date];
@@ -1596,7 +1597,7 @@ window.PBX = (function(){
 
   function orderFilter(){
     const fr=myRm() || $('pbxv-rm').value, fk=$('pbxv-k').value, ex=$('pbxv-exec').checked;
-    return oRows.filter(r=>(!fr||r.rm===fr) && (!ex||isExec(r)) && (!fk || (fk==='nonreco'?isNonReco(r):fk==='late'?(r.v.k==='late'||r.v.k==='none'):r.v.k===fk)));
+    return oRows.filter(r=>(!fr||r.rm===fr) && (!ex||isExec(r)) && (!fk || (fk==='nonreco'?isNonReco(r):fk==='nrpend'?nrPending(r):fk==='late'?(r.v.k==='late'||r.v.k==='none'):r.v.k===fk)));
   }
   const ordTxt = r => `${r.side==='B'?'Buy':r.side==='S'?'Sell':esc(r.side)} ${esc(r.script)} · ${nf(r.qty)} @ ${r.rate}`;
   // Order ke aas-paas ki calls: pehle wali aakhri 2 + baad wali pehli 1 (baaki "+N more")
@@ -1617,33 +1618,30 @@ window.PBX = (function(){
     const ex=$('pbxv-exec').checked;
     const base=oRows.filter(r=>!ex||isExec(r));
     const sum={};
-    base.forEach(r=>{ const s=sum[r.rm]=sum[r.rm]||{n:0,ok:0,try:0,after:0,bad:0,late:0,none:0,nr:0,cl:new Set()}; s.n++; s[r.v.k]++; if(isNonReco(r)) s.nr++; s.cl.add(r.code); });
+    base.forEach(r=>{ const s=sum[r.rm]=sum[r.rm]||{n:0,ok:0,try:0,after:0,bad:0,late:0,none:0,nr:0,np:0,cl:new Set()}; s.n++; s[r.v.k]++; if(isNonReco(r)) s.nr++; if(nrPending(r)) s.np++; s.cl.add(r.code); });
     const names=Object.keys(sum).sort((a,b)=>(a==='—')-(b==='—')||a.localeCompare(b));
-    const T={n:0,ok:0,try:0,after:0,bad:0,late:0,nr:0,cl:new Set()};
-    names.forEach(n=>{ const s=sum[n]; ['n','ok','try','after','bad','nr'].forEach(k=>T[k]+=s[k]); T.late+=s.late+s.none; s.cl.forEach(c=>T.cl.add(c)); });
+    const T={n:0,ok:0,try:0,after:0,bad:0,late:0,nr:0,np:0,cl:new Set()};
+    names.forEach(n=>{ const s=sum[n]; ['n','ok','try','after','bad','nr','np'].forEach(k=>T[k]+=s[k]); T.late+=s.late+s.none; s.cl.forEach(c=>T.cl.add(c)); });
     const tot=base.length, okN=base.filter(r=>r.v.k==='ok').length, badN=base.filter(r=>r.v.k==='bad').length, aftN=base.filter(r=>r.v.k==='after').length, nrN=base.filter(isNonReco).length;
     const fk=$('pbxv-k').value;
     let h=`<div class="pbx-stats" style="margin-top:4px">
-        ${statC(tot,'Orders','#0f1f3d','',!fk&&!fr)}${statC(okN,'✅ Call before order','#0f7a45','ok',fk==='ok')}${statC(aftN,'⏱️ Call only after','#6d28d9','after',fk==='after')}${statC(badN,'❌ No call with client','#b91c1c','bad',fk==='bad')}${statC(nrN,'⚠️ Broker: Non Reconciled','#c2600a','nonreco',fk==='nonreco')}
+        ${statC(tot,'Orders','#0f1f3d','',!fk&&!fr)}${statC(okN,'✅ Call before order','#0f7a45','ok',fk==='ok')}${statC(aftN,'⏱️ Call only after','#6d28d9','after',fk==='after')}${statC(badN,'❌ No call with client','#b91c1c','bad',fk==='bad')}${statC(nrN,'⚠️ Broker: Non Reconciled','#c2600a','nonreco',fk==='nonreco')}${nrN?statC(T.np,'⏳ Non-reco: Call ID / Remark pending','#b91c1c','nrpend',fk==='nrpend'):''}
       </div>
       <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?'Your clients’ orders only':'Grouped by the client’s RM'} · <b>Click any number</b> to see those orders</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
-      <th>RM</th><th class="num">Orders</th><th class="num">Clients</th><th class="num">✅ Call before</th><th class="num">🟠 Missed only</th><th class="num">⏱️ Call after</th><th class="num">❌ No call</th><th class="num">❔ Cannot verify</th><th class="num">⚠️ Broker non-reco</th></tr></thead><tbody>`+
+      <th>RM</th><th class="num">Orders</th><th class="num">Clients</th><th class="num">✅ Call before</th><th class="num">🟠 Missed only</th><th class="num">⏱️ Call after</th><th class="num">❌ No call</th><th class="num">❔ Cannot verify</th><th class="num">⚠️ Broker non-reco</th><th class="num">⏳ Non-reco pending</th></tr></thead><tbody>`+
       (names.length ? names.map(n=>{ const s=sum[n]; const pct=s.n?Math.round(100*s.bad/s.n):0;
         return `<tr${fr===n?' style="background:#eef6ff"':''}><td${!me?` class="pbx-clk" onclick="${pickJs(n,'')}" title="Click to see only this RM"`:''}><b>${esc(n)}</b></td>
           ${numC(s.n,n,'')}${numC(s.cl.size,n,'')}${numC(s.ok,n,'ok','color:#0f7a45;font-weight:700')}${numC(s.try,n,'try','color:#b45309')}
           ${numC(s.after,n,'after','color:#6d28d9')}${numC(s.bad,n,'bad',s.bad?'background:#fee2e2;color:#b91c1c;font-weight:800':'',s.bad?` <small>(${pct}%)</small>`:'')}
-          ${numC(s.late+s.none,n,'late','color:#64748b')}${numC(s.nr,n,'nonreco',s.nr?'color:#c2600a;font-weight:700':'')}</tr>`; }).join('')
-      : '<tr><td colspan="9" class="pbx-empty">No orders for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td>${numC(T.n,'','')}${numC(T.cl.size,'','')}${numC(T.ok,'','ok')}${numC(T.try,'','try')}${numC(T.after,'','after')}${numC(T.bad,'','bad','',T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:'')}${numC(T.late,'','late')}${numC(T.nr,'','nonreco')}</tr></tfoot>`:''}</table></div>`;
+          ${numC(s.late+s.none,n,'late','color:#64748b')}${numC(s.nr,n,'nonreco',s.nr?'color:#c2600a;font-weight:700':'')}${numC(s.np,n,'nrpend',s.np?'background:#fee2e2;color:#b91c1c;font-weight:800':'')}</tr>`; }).join('')
+      : '<tr><td colspan="10" class="pbx-empty">No orders for this day</td></tr>')+`</tbody>${names.length>1?`<tfoot><tr><td>TOTAL</td>${numC(T.n,'','')}${numC(T.cl.size,'','')}${numC(T.ok,'','ok')}${numC(T.try,'','try')}${numC(T.after,'','after')}${numC(T.bad,'','bad','',T.n&&T.bad?` <small>(${Math.round(100*T.bad/T.n)}%)</small>`:'')}${numC(T.late,'','late')}${numC(T.nr,'','nonreco')}${numC(T.np,'','nrpend')}</tr></tfoot>`:''}</table></div>`;
     const ord={bad:0,after:1,try:2,late:3,none:4,ok:5};
     const list=orderFilter().sort((a,b)=>(ord[a.v.k]-ord[b.v.k]) || String(a.time).localeCompare(String(b.time)));
-    h+=`<div class="pbx-h" id="pbxv-listh">📋 Orders (${list.length})${filtHtml(fr,me)} <small>★ = call the broker matched to this order</small></div>
-      <div class="pbx-box scroll" style="max-height:52vh"><table class="pbx-tbl"><thead><tr>
-      <th>Result</th><th>Order time</th><th>Client</th><th>RM</th><th>Order</th><th>Order status</th><th>Broker check</th><th>PBX calls around the order</th></tr></thead><tbody>`+
-      (list.length ? list.map(r=>{ const vi=OI[r.v.k];
+    const rowHtml = r=>{ const vi=OI[r.v.k];
         const gap = r.v.k==='ok' ? (r.v.gap>0?`${gapTxt(r.v.gap)} before`:'at order time') : r.v.k==='after' ? `${gapTxt(r.v.gap)} after` : '';
         const nr=isNonReco(r), mobNo=/^no$/i.test(r.reg_mob);
-        return `<tr style="background:${vi.bg}">
+        return `<tr style="background:${nr?'#fff7ed;box-shadow:inset 4px 0 0 #c2600a':vi.bg}">
           <td style="white-space:nowrap;color:${vi.col};font-weight:700">${vi.ic||'—'} ${vi.lbl}${gap?`<br><small style="font-weight:600;color:#64748b">${gap}</small>`:''}</td>
           <td style="white-space:nowrap">${esc((r.time||'').slice(0,5))}</td>
           <td>${r.cid?`<a href="#" onclick="event.preventDefault();viewClient('${r.cid}','equity')" style="color:var(--navy);font-weight:700">${esc(r.name)}</a>`:'<i style="color:#64748b">Not in CRM</i>'}<br><small style="color:#64748b">${esc(r.code)}${r.mobile?' · '+esc(r.mobile):''}</small></td>
@@ -1651,15 +1649,22 @@ window.PBX = (function(){
           <td>${ordTxt(r)}<br><small style="color:#64748b">${esc(r.exch)} · ${esc(r.terminal)}</small></td>
           <td>${esc(r.status)}</td>
           <td style="white-space:nowrap"><span class="pbx-pill ${nr?'pbx-no':'pbx-ok'}">${esc(r.reco||'—')}</span>${mobNo?'<br><small style="color:#c2600a;font-weight:700">Call not from registered mobile</small>':''}${noteHtml(r,nr)}</td>
-          <td>${callsHtml(r)}</td></tr>`; }).join('')
-      : '<tr><td colspan="8" class="pbx-empty">No orders</td></tr>')+`</tbody></table></div>`;
+          <td>${callsHtml(r)}</td></tr>`; };
+    const table = (rows,mh) => `<div class="pbx-box scroll" style="max-height:${mh}"><table class="pbx-tbl"><thead><tr>
+      <th>Result</th><th>Order time</th><th>Client</th><th>RM</th><th>Order</th><th>Order status</th><th>Broker check</th><th>PBX calls around the order</th></tr></thead><tbody>`+
+      (rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="8" class="pbx-empty">No orders</td></tr>')+`</tbody></table></div>`;
+    // 22-Dec-2026: Non Reconciled ALAG list me, sabse upar (jinka Call ID / Remark baaki hai wo pehle)
+    const nrL=list.filter(isNonReco).sort((a,b)=>nrPending(b)-nrPending(a)), okL=list.filter(r=>!isNonReco(r)), np=nrL.filter(nrPending).length;
+    h+=`<div class="pbx-h" id="pbxv-listh">📋 Orders (${list.length})${filtHtml(fr,me)} <small>★ = call the broker matched to this order</small></div>`;
+    if(nrL.length) h+=`<div class="pbx-h" style="color:#c2600a">⚠️ Non Reconciled by broker (${nrL.length}) <small>${np?`<b style="color:#b91c1c">⏳ ${np} pending</b> — add Call ID / Remark`:'✅ Call ID / Remark added for all'}${nrL.length-np&&np?` · ✅ ${nrL.length-np} done`:''}</small></div>`+table(nrL,'46vh');
+    if(okL.length || !nrL.length) h+=(nrL.length?`<div class="pbx-h" style="margin-top:14px">📋 Other orders (${okL.length})</div>`:'')+table(okL,'52vh');
     body.innerHTML=h;
   }
   function exportOrders(){
-    const date=$('pbxv-date').value; const list=orderFilter();
+    const date=$('pbxv-date').value; const list=orderFilter().sort((a,b)=>isNonReco(b)-isNonReco(a) || nrPending(b)-nrPending(a) || String(a.time).localeCompare(String(b.time)));   // Non Reconciled sabse upar
     const byLbl={}; Object.values(OI).forEach(v=>{ byLbl[v.lbl]=v.xl; });
     dnXlsx('Orders_vs_Calls_'+date+'.xlsx','Orders vs PBX Calls — '+fmtDate(date),
-      [{header:'Result',width:28,color:v=>byLbl[v]||null},{header:'Gap',width:12},{header:'Order Time',width:10},{header:'Client',width:26},{header:'Code',width:11},{header:'RM',width:12},{header:'Buy/Sell',width:8},{header:'Script',width:22},{header:'Qty',width:8},{header:'Rate',width:10},{header:'Order Status',width:14},{header:'Exchange',width:11},{header:'Terminal',width:12},{header:'Broker Reco',width:16},{header:'Registered Mobile',width:10},{header:'Broker Call IDs',width:22},{header:'Call ID (added)',width:14},{header:'Remark',width:30},{header:'Added By',width:12},{header:'PBX Calls',width:55}],
+      [{header:'Result',width:28,color:v=>byLbl[v]||null},{header:'Gap',width:12},{header:'Order Time',width:10},{header:'Client',width:26},{header:'Code',width:11},{header:'RM',width:12},{header:'Buy/Sell',width:8},{header:'Script',width:22},{header:'Qty',width:8},{header:'Rate',width:10},{header:'Order Status',width:14},{header:'Exchange',width:11},{header:'Terminal',width:12},{header:'Broker Reco',width:16,color:v=>isNonReco({reco:v})?{bg:'FFFCD5B4',font:'FF9C3A00'}:null},{header:'Registered Mobile',width:10},{header:'Broker Call IDs',width:22},{header:'Call ID (added)',width:14},{header:'Remark',width:30},{header:'Added By',width:12},{header:'PBX Calls',width:55}],
       list.map(r=>[OI[r.v.k].lbl, r.v.k==='ok'?(r.v.gap>0?gapTxt(r.v.gap)+' before':'at order time'):r.v.k==='after'?gapTxt(r.v.gap)+' after':'',
         (r.time||'').slice(0,5), r.name||'Not in CRM', r.code, r.rm, r.side==='B'?'Buy':r.side==='S'?'Sell':r.side, r.script, r.qty, r.rate, r.status, r.exch, r.terminal, r.reco, r.reg_mob, (r.call_ids||[]).join(', '),
         (noteOf(r)||{}).call_id||'', (noteOf(r)||{}).remark||'', (noteOf(r)||{}).by||'',
