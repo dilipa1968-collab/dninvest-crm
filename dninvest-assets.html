@@ -12,11 +12,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Assets">
 <title>Asset & Net Worth — D N Investment</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <!-- Firebase — same project as the CRM/HR portal, used here for personal
      cross-device sync (this tool has no login of its own, single user). -->
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <style>
   :root{
     --bg:#eef5fb;
@@ -389,7 +388,7 @@
     </div>
 
     <div class="footnote">
-      Data is stored only in this browser (localStorage) — nothing is sent anywhere.
+      Data is saved on this device and synced to your cloud (Firebase), so all your devices show the same figures.
     </div>
   </div>
 
@@ -567,6 +566,7 @@ const firebaseConfig = {
 let cloudSyncEnabled = false;
 let assetsDocRef = null;
 let suppressNextSnapshot = false;
+let pendingPush = false;   // Firebase load hone se pehle hua save — sync shuru hote hi bhejo
 
 function initCloudSync(){
   try{
@@ -577,6 +577,7 @@ function initCloudSync(){
     }
     assetsDocRef = window.fdb.collection('personal_data').doc('dninvest_assets');
     cloudSyncEnabled = true;
+    if(pendingPush){ pendingPush = false; pushToCloud(); }
 
     // First-ever load on any device: if the cloud doc doesn't exist yet,
     // seed it with whatever is currently loaded locally.
@@ -602,7 +603,7 @@ function initCloudSync(){
 }
 
 function pushToCloud(){
-  if(!cloudSyncEnabled || !assetsDocRef) return;
+  if(!cloudSyncEnabled || !assetsDocRef){ pendingPush = true; return; }
   suppressNextSnapshot = true;
   assetsDocRef.set({
     entries, months,
@@ -1028,8 +1029,7 @@ function updateDashboard(){
 
 renderLedger();
 renderMonths();
-updateDashboard();
-initCloudSync();
+document.addEventListener('DOMContentLoaded', initCloudSync);   // Firebase (defer) tab tak load ho chuka hota hai
 
 /* ===================== EXCEL UPLOAD (import latest from sheet) ===================== */
 const KNOWN_CATEGORY = {
@@ -1147,15 +1147,29 @@ function parseWorkbookToAppData(wb){
   return {newEntries, newMonths};
 }
 
+// Excel library (~1 MB) sirf zaroorat par load hoti hai — page khulne par nahi (22-Dec-2026)
+let _xlsxP=null;
+function loadXLSX(){
+  if(typeof XLSX!=='undefined') return Promise.resolve();
+  if(!_xlsxP) _xlsxP=new Promise((ok,no)=>{
+    const s=document.createElement('script');
+    s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    s.onload=()=>ok(); s.onerror=()=>{ _xlsxP=null; s.remove(); no(new Error('Excel library could not load — please check your internet.')); };
+    document.head.appendChild(s);
+  });
+  return _xlsxP;
+}
 document.getElementById('excelUploadBtn').addEventListener('click', function(){
+  loadXLSX().catch(function(){});   // file chunte-chunte library aa jaye
   document.getElementById('excelUpload').click();
 });
 document.getElementById('excelUpload').addEventListener('change', function(ev){
   const file = ev.target.files[0];
   if(!file) return;
   const reader = new FileReader();
-  reader.onload = function(e){
+  reader.onload = async function(e){
     try{
+      await loadXLSX();
       const data = new Uint8Array(e.target.result);
       // cellDates is deliberately OFF: with it on, SheetJS builds a Date
       // object using local-time components, and reading that back with UTC

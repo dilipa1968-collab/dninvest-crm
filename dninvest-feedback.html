@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>D N Investment — Seminar Feedback</title>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx-js-style.min.js"></script>
+<link rel="preconnect" href="https://firestore.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyALWQ8VJVppX49GPCfcjK0cRlqKoAeRsH0",
@@ -17,7 +17,6 @@ const firebaseConfig = {
   messagingSenderId: "331999342266",
   appId: "1:331999342266:web:67b888b2d9210f65b0dc83"
 };
-try{ firebase.initializeApp(firebaseConfig); window.fdb=firebase.firestore(); }catch(e){}
 </script>
 <style>
 :root{
@@ -443,7 +442,7 @@ function clearForm(){
   if(!confirm('Clear the form?')) return;
   document.getElementById('f-name').value='';
   document.getElementById('f-mobile').value='';
-  const s=document.getElementById('f-seminar'); if(s.tagName==='SELECT') s.value=''; else s.value='';
+  const s=document.getElementById('f-seminar'); if(!s.disabled) s.value='';  // locked (link wala) seminar chuna hi rahe
   const rmSel=document.getElementById('f-rm'); if(rmSel) rmSel.value='';
   const pob=document.getElementById('f-product-other'); if(pob) pob.value='';
   const pobx=document.getElementById('prod-other-box'); if(pobx) pobx.style.display='none';
@@ -456,6 +455,18 @@ function clearForm(){
 
 // ── Admin responses view (?view=responses) ───────────────────────
 let RESP=[];
+// Excel library (~1 MB) sirf zaroorat par load hoti hai — page khulne par nahi (22-Dec-2026)
+let _xlsxP=null;
+function loadXLSX(){
+  if(typeof XLSX!=='undefined') return Promise.resolve();
+  if(!_xlsxP) _xlsxP=new Promise((ok,no)=>{
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx-js-style.min.js';
+    s.onload=()=>ok(); s.onerror=()=>{ _xlsxP=null; s.remove(); no(new Error('Excel library could not load — please check your internet.')); };
+    document.head.appendChild(s);
+  });
+  return _xlsxP;
+}
 async function loadResponses(){
   document.getElementById('formWrap').style.display='none';
   document.getElementById('respWrap').style.display='block';
@@ -494,7 +505,8 @@ function renderResponses(){
 function _valStyle(v){
   return ({5:{bg:'DCFCE7',tx:'166534'},4:{bg:'CCFBF1',tx:'115E59'},3:{bg:'DBEAFE',tx:'1E40AF'},2:{bg:'FEF3C7',tx:'92400E'},1:{bg:'FEE2E2',tx:'991B1B'}})[v]||null;
 }
-function exportExcel(){
+async function exportExcel(){
+  try{ await loadXLSX(); }catch(e){}
   if(typeof XLSX==='undefined'){ return exportCSVFallback(); }
   const f=document.getElementById('respFilter').value;
   const list=f?RESP.filter(r=>r.seminarName===f):RESP;
@@ -552,14 +564,9 @@ function exportCSVFallback(){
 }
 
 // ── Feedback link open/close (controlled from CRM → Seminars → Link Control) ──
-async function checkFeedbackOpen(){
-  try{
-    const d=await fdb.collection('app_settings').doc('links').get();
-    const v=d.exists?(d.data()||{}):{};
-    if(v.feedbackOpen===false){ showFeedbackClosed(); return; }
-  }catch(e){}
-  loadSeminars();
-  // keep watching — if admin closes while page is open, show closed live
+function checkFeedbackOpen(){
+  loadSeminars();   // link-status ke saath-saath, uska intezaar nahi
+  // open/closed status — aur page khula ho tab bhi live badle
   try{
     fdb.collection('app_settings').doc('links').onSnapshot(s=>{
       const v=s.data()||{};
@@ -577,8 +584,12 @@ function showFeedbackClosed(){
 }
 
 // ── Init ─────────────────────────────────────────────────────────
-if(new URLSearchParams(location.search).get('view')==='responses'){ loadResponses(); }
-else{ checkFeedbackOpen(); }
+// Form turant dikhta hai; Firebase (defer) load hote hi data aata hai
+document.addEventListener('DOMContentLoaded',()=>{
+  try{ firebase.initializeApp(firebaseConfig); window.fdb=firebase.firestore(); }catch(e){}
+  if(new URLSearchParams(location.search).get('view')==='responses'){ loadResponses(); }
+  else{ checkFeedbackOpen(); }
+});
 </script>
 </body>
 </html>
