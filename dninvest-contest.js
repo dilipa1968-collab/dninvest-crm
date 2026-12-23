@@ -12,7 +12,7 @@
                         demat:{v:2, num, mg, mgB, br, brB, rule, rate, mode, when}, ... },
                  items:[{src:'demat'|'mf'|'op', id, cash:null|₹, mg:null|₹, br:null|₹, snap:{...}}],
                  payments:[{id,rm,amt,date,note,by}] }
-   Amount / RM / status hamesha ASLI entry se live aate hain; snap sirf tab
+   Amount / RM hamesha ASLI entry se live aate hain; snap sirf tab
    dikhane ke liye hai jab asli entry delete ho chuki ho.
    23-Dec-2026: har business (Demat / SIP / Lumpsum ...) ka target APNA alag —
    SIP poora ho to SIP ka cash milta hai, chahe Demat ka target baaki ho.
@@ -20,7 +20,9 @@
      (each se kam wali entry na ginti me aati hai, na cash me).
    Demat Margin = RMS risk file (Ac Balance + Stock Value), Brokerage = HR Portal
    ka client-wise mahine ka brokerage; dono ✏️ se haath se badle ja sakte hain.
-   Cash sirf Approved entry par gina jata hai (normal incentive jaisa hi).
+   Contest ka approval ALAG hai (item.st = 'ok' | 'no' | khaali=Pending). Demat / MF
+   page ke main approval ka contest se koi lena-dena nahi. Cash sirf contest me
+   approve hui entry ka ginta hai.
    ═══════════════════════════════════════════════════════════════════════ */
 window.CONTEST = (function(){
   const KEY='contests';
@@ -136,6 +138,7 @@ window.CONTEST = (function(){
       const e=ix.get(it.src+'|'+it.id);
       const x=e?norm(it.src,e):{...(it.snap||{}),src:it.src,id:it.id,status:'Deleted'};
       if(e && !x.rm) x.rm=(it.snap||{}).rm||'';           // Closed product me RM khaali ho jata hai
+      x.main=x.status; if(e) x.status=it.st==='ok'?'Approved':it.st==='no'?'Declined':'Pending';   // contest ka apna status
       fill(c,x,it); x.low=!okMin(c,x);
       x.manual=it.cash!=null; x.cash=x.manual?N(it.cash):autoCash(c,x);
       return x;
@@ -218,18 +221,18 @@ window.CONTEST = (function(){
     const pre=L.find(c=>c.id===curId && fit(c)===3)||L[0];
     const inn=one?inOf(src,one.id):[];
     modal('🏆 Add to Contest', `
-      <div style="font-size:.84rem;margin-bottom:10px">${one?`<b>${esc(one.client)}</b> · ${esc(one.type)}${one.amount?' · <b>'+rs(one.amount)+'</b>':''}<br><span style="color:var(--gray)">RM: ${esc(one.rm||'—')} · ${fmtDate(one.date)} · ${esc(one.status)}</span>`:`<b>${addSel.es.length}</b> entries selected${ids.length>addSel.es.length?` <span style="color:var(--orange)">(${ids.length-addSel.es.length} skipped — type not allowed in contests)</span>`:''}`}</div>
+      <div style="font-size:.84rem;margin-bottom:10px">${one?`<b>${esc(one.client)}</b> · ${esc(one.type)}${one.amount?' · <b>'+rs(one.amount)+'</b>':''}<br><span style="color:var(--gray)">RM: ${esc(one.rm||'—')} · ${fmtDate(one.date)}${mainNo(one.status)}</span>`:`<b>${addSel.es.length}</b> entries selected${ids.length>addSel.es.length?` <span style="color:var(--orange)">(${ids.length-addSel.es.length} skipped — type not allowed in contests)</span>`:''}`}</div>
       ${inn.length?`<div style="background:#fef3c7;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:.8rem">Already in: ${inn.map(c=>`<b>${esc(c.name)}</b> <a href="#" style="color:var(--red);font-weight:700" onclick="event.preventDefault();CONTEST.removeItem('${esc(c.id)}','${src}','${esc(one.id)}',true)">✕ Remove</a>`).join(' · ')}</div>`:''}
       <div class="form-field"><label>Contest *</label><select id="ct_a_c" onchange="CONTEST._prev()">${L.map(c=>`<option value="${esc(c.id)}" ${c===pre?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
       ${one?`<div class="form-field" style="margin-top:8px"><label>Cash incentive ₹ (leave empty = contest rate)</label><input type="number" id="ct_a_cash" min="0" step="1" oninput="CONTEST._prev()"></div>`:''}
       <div id="ct_a_prev" style="margin-top:10px;font-size:.84rem"></div>`,
-      cancelBtn+`<button class="btn btn-success" onclick="CONTEST.saveAdd()">🏆 Add</button>`,480);
+      cancelBtn+`<button class="btn btn-outline" onclick="CONTEST.saveAdd()">🏆 Add as Pending</button><button class="btn btn-success" onclick="CONTEST.saveAdd(true)">✅ Add &amp; Approve</button>`,520);
     prev();
   }
   function prev(){
     const c=list.find(x=>x.id===$('ct_a_c').value), o=$('ct_a_prev'); if(!c||!o||!addSel) return;
     const man=$('ct_a_cash')&&$('ct_a_cash').value!=='' ? N($('ct_a_cash').value) : null;
-    const noCat=addSel.es.filter(e=>!(c.cats||{})[e.cat]), out=addSel.es.filter(e=>(c.from&&e.date<c.from)||(c.to&&e.date>c.to)), pend=addSel.es.filter(e=>e.status!=='Approved');
+    const noCat=addSel.es.filter(e=>!(c.cats||{})[e.cat]), out=addSel.es.filter(e=>(c.from&&e.date<c.from)||(c.to&&e.date>c.to));
     addSel.es.forEach(e=>fill(c,e));
     const cash=addSel.es.reduce((s,e)=>s+(man!=null?man:autoCash(c,e)),0), low=addSel.es.filter(e=>(c.cats||{})[e.cat]&&!okMin(c,e)), tot=[...new Set(addSel.es.map(e=>e.cat))].filter(k=>(catCfg(c,k)||{}).mode==='total');
     o.innerHTML=`Cash incentive: <b style="font-size:1rem;color:var(--green)">${rs(cash)}</b> <span style="color:var(--gray)">(extra — normal incentive does not change)</span>`
@@ -237,21 +240,35 @@ window.CONTEST = (function(){
       +(tot.length&&man==null?`<div style="color:var(--gray);margin-top:5px">🎯 ${tot.map(k=>`${CATS[k].label}: ${rs(catCfg(c,k).rate)} total is given once the target is complete`).join(' · ')}</div>`:'')
       +(low.length?`<div style="color:var(--orange);margin-top:5px">⚠️ ${low.length===1&&addSel.es.length===1?'This entry is':low.length+' below'} ${low.length===1&&addSel.es.length===1?'below ':''}the minimum set for each entry — it will not count towards the target</div>`:'')
       +(out.length?`<div style="color:var(--orange);margin-top:5px">⚠️ ${out.length===1&&addSel.es.length===1?'Entry date is':out.length+' entries are'} outside the contest dates (${fmtDate(c.from)} – ${fmtDate(c.to)})</div>`:'')
-      +(pend.length?`<div style="color:var(--gray);margin-top:5px">⏳ ${pend.length===1?(addSel.es.length===1?'This entry is':'1 entry is'):pend.length+' entries are'} not approved yet — cash counts after approval</div>`:'');
+      ;
   }
   const snapOf=e=>({client:e.client,rm:e.rm,date:e.date,type:e.type,amount:e.amount,cat:e.cat});
-  async function pushItems(cid, es, cash){
+  // main page par Declined ho to sirf jaankari (hisaab par asar nahi)
+  const mainNo=st=>st==='Declined'?' <span title="Declined on the Demat / MF page — only for information" style="font-size:.6rem;background:#fee2e2;color:#b91c1c;border-radius:6px;padding:0 5px">declined on main page</span>':'';
+  // ── contest ka apna approval: ids = ['src|id',...], st = 'ok' | 'no' | null ──
+  async function setSt(cid,keys,st){
+    const K=new Set(keys); let n=0;
+    const r=await mutC(cid,c=>{ n=0; c.items.forEach(i=>{ if(K.has(i.src+'|'+i.id)&&(i.st||null)!==st){ i.st=st; i.st_by=CU.name; i.st_at=new Date().toISOString(); n++; } }); return n>0; });
+    if(r.err) return; if(n) toast(`${n===1?'Entry':n+' entries'} ${st==='ok'?'approved in contest':st==='no'?'declined in contest':'set to pending'}`,'success'); render(true);
+  }
+  function approveAll(cid){
+    const c=list.find(x=>x.id===cid); if(!c) return;
+    const L=calc(c).items.filter(x=>x.status==='Pending'&&(!fRm||(rmKey(x.rm)||'—')===fRm)); if(!L.length) return;
+    if(!confirm(`Approve ${L.length} pending ${L.length===1?'entry':'entries'}${fRm?' of '+fRm:''} in "${c.name}"?\n\nOnly the contest approval changes — the Demat / MF page is not touched.`)) return;
+    return setSt(cid,L.map(x=>x.src+'|'+x.id),'ok');
+  }
+  async function pushItems(cid, es, cash, ok){
     let added=0;
     const r=await mutC(cid,c=>{ added=0; const has=new Set(c.items.map(i=>i.src+'|'+i.id));
-      es.forEach(e=>{ if(has.has(e.src+'|'+e.id)) return; has.add(e.src+'|'+e.id); c.items.push({src:e.src,id:e.id,cash:cash==null?null:cash,snap:snapOf(e),by:CU.name,at:new Date().toISOString()}); added++; });
+      es.forEach(e=>{ if(has.has(e.src+'|'+e.id)) return; has.add(e.src+'|'+e.id); c.items.push({src:e.src,id:e.id,cash:cash==null?null:cash,snap:snapOf(e),st:ok?'ok':null,by:CU.name,at:new Date().toISOString()}); added++; });
       return added?true:false; });
     return r.err ? -1 : added;
   }
-  function saveAdd(){ return guard(async()=>{
+  function saveAdd(ok){ return guard(async()=>{
     const cid=$('ct_a_c').value, v=$('ct_a_cash')?$('ct_a_cash').value:'', c=list.find(x=>x.id===cid);
     const oth=addSel.es.filter(e=>inOf(e.src,e.id).some(x=>x.id!==cid));
     if(oth.length && !confirm(`${oth.length===1?oth[0].client+' is':oth.length+' entries are'} already in another contest. Cash will be counted in both.\n\nAdd anyway?`)) return;
-    const n=await pushItems(cid,addSel.es,v===''?null:Math.max(0,N(v))); if(n<0) return;
+    const n=await pushItems(cid,addSel.es,v===''?null:Math.max(0,N(v)),ok); if(n<0) return;
     if(!n){ toast('Already in this contest','error'); return; }
     toast(`🏆 ${n===1?'Entry':n+' entries'} added to ${c.name}`,'success'); closeModal('contestModal');
     if(typeof MFTBULK!=='undefined' && MFTBULK.sel && MFTBULK.sel.size) MFTBULK.clear();
@@ -351,7 +368,7 @@ window.CONTEST = (function(){
     const c=list.find(x=>x.id===cid); if(!c) return; await ensureBrok();
     const has=new Set((c.items||[]).map(i=>i.src+'|'+i.id)), all=[];
     [['demat','demat'],['mf',null],['op','other']].forEach(([s])=>raw(s).forEach(e=>{ if(!catOf(s,e)) return; const x=fill(c,norm(s,e));
-      if((c.cats||{})[x.cat] && x.date>=c.from && x.date<=c.to && x.status!=='Declined' && !has.has(s+'|'+x.id)) all.push(x); }));
+      if((c.cats||{})[x.cat] && x.date>=c.from && x.date<=c.to && !has.has(s+'|'+x.id)) all.push(x); }));
     all.sort((a,b)=>b.date.localeCompare(a.date)); pick={cid,all,sel:new Set()};
     const rms=[...new Set(all.map(x=>rmKey(x.rm)).filter(Boolean))].sort();
     const st='padding:6px 9px;border:1px solid var(--border);border-radius:8px;font-size:.8rem';
@@ -359,11 +376,10 @@ window.CONTEST = (function(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center">
         <input id="ct_p_q" placeholder="🔍 Client..." oninput="CONTEST._pr()" style="${st};flex:1;min-width:130px">
         <select id="ct_p_cat" onchange="CONTEST._pr()" style="${st}"><option value="">All types</option>${CK.filter(k=>c.cats[k]).map(k=>`<option value="${k}">${CATS[k].label}</option>`).join('')}</select>
-        <select id="ct_p_rm" onchange="CONTEST._pr()" style="${st}"><option value="">All RMs</option>${rms.map(r=>`<option>${esc(r)}</option>`).join('')}</select>
-        <select id="ct_p_st" onchange="CONTEST._pr()" style="${st}"><option value="">Approved + Pending</option><option>Approved</option><option>Pending</option></select></div>
+        <select id="ct_p_rm" onchange="CONTEST._pr()" style="${st}"><option value="">All RMs</option>${rms.map(r=>`<option>${esc(r)}</option>`).join('')}</select></div>
       <div style="font-size:.75rem;color:var(--gray);margin-bottom:6px">Entries dated ${fmtDate(c.from)} – ${fmtDate(c.to)} that are not in this contest yet</div>
       <div id="ct_p_list" style="max-height:48vh;overflow:auto;border:1px solid var(--border);border-radius:8px"></div>`,
-      `<span id="ct_p_n" style="margin-right:auto;font-size:.82rem;font-weight:700"></span>`+cancelBtn+`<button class="btn btn-success" onclick="CONTEST.savePick()">🏆 Add Selected</button>`,860);
+      `<span id="ct_p_n" style="margin-right:auto;font-size:.82rem;font-weight:700"></span>`+cancelBtn+`<button class="btn btn-outline" onclick="CONTEST.savePick()">🏆 Add as Pending</button><button class="btn btn-success" onclick="CONTEST.savePick(true)">✅ Add &amp; Approve</button>`,860);
     pr();
   }
   let pick=null;
@@ -372,21 +388,21 @@ window.CONTEST = (function(){
     const p=[]; if(usesMg(c)||x.mgM) p.push('Margin '+rs(x.mg)); if(usesBrok(c)||x.brM) p.push('Brok. '+rs(x.br));
     return p.length?`<span style="font-size:.68rem">${p.join('<br>')}</span>`:'—';
   }
-  function pvis(){ const q=$('ct_p_q').value.trim().toLowerCase(), k=$('ct_p_cat').value, r=$('ct_p_rm').value, s=$('ct_p_st').value;
-    return pick.all.filter(x=>(!q||x.client.toLowerCase().includes(q))&&(!k||x.cat===k)&&(!r||rmKey(x.rm)===r)&&(!s||x.status===s)); }
+  function pvis(){ const q=$('ct_p_q').value.trim().toLowerCase(), k=$('ct_p_cat').value, r=$('ct_p_rm').value;
+    return pick.all.filter(x=>(!q||x.client.toLowerCase().includes(q))&&(!k||x.cat===k)&&(!r||rmKey(x.rm)===r)); }
   function pr(){
     const c=list.find(x=>x.id===pick.cid), v=pvis(), K=x=>x.src+'|'+x.id;
-    $('ct_p_list').innerHTML=v.length?`<table><thead><tr><th style="width:34px"><input type="checkbox" id="ct_p_all" ${v.every(x=>pick.sel.has(K(x)))?'checked':''} onchange="CONTEST._pa(this.checked)"></th><th>Date</th><th>Client</th><th>RM</th><th>Business</th><th style="text-align:right">Amount</th><th style="text-align:right">Cash</th><th>Status</th></tr></thead><tbody>${
-      v.map(x=>`<tr><td style="text-align:center"><input type="checkbox" ${pick.sel.has(K(x))?'checked':''} onchange="CONTEST._pt('${esc(K(x))}',this.checked)"></td><td style="white-space:nowrap">${fmtDate(x.date)}</td><td><b>${esc(x.client)}</b>${inOf(x.src,x.id).length?` <span title="Already in ${esc(inOf(x.src,x.id).map(z=>z.name).join(', '))}">🏆</span>`:''}</td><td>${esc(x.rm||'—')}</td><td>${CATS[x.cat].icon} ${esc(x.type)}</td><td style="text-align:right">${amtCell(c,x)}</td><td style="text-align:right;font-weight:700">${okMin(c,x)?(catCfg(c,x.cat).mode==='total'?'—':rs(autoCash(c,x))):'<span title="Below the minimum set for each entry" style="color:var(--orange);font-size:.66rem">below min</span>'}</td><td>${bizStatusBadge(x.status)}</td></tr>`).join('')}</tbody></table>`
+    $('ct_p_list').innerHTML=v.length?`<table><thead><tr><th style="width:34px"><input type="checkbox" id="ct_p_all" ${v.every(x=>pick.sel.has(K(x)))?'checked':''} onchange="CONTEST._pa(this.checked)"></th><th>Date</th><th>Client</th><th>RM</th><th>Business</th><th style="text-align:right">Amount</th><th style="text-align:right">Cash</th></tr></thead><tbody>${
+      v.map(x=>`<tr><td style="text-align:center"><input type="checkbox" ${pick.sel.has(K(x))?'checked':''} onchange="CONTEST._pt('${esc(K(x))}',this.checked)"></td><td style="white-space:nowrap">${fmtDate(x.date)}</td><td><b>${esc(x.client)}</b>${mainNo(x.status)}${inOf(x.src,x.id).length?` <span title="Already in ${esc(inOf(x.src,x.id).map(z=>z.name).join(', '))}">🏆</span>`:''}</td><td>${esc(x.rm||'—')}</td><td>${CATS[x.cat].icon} ${esc(x.type)}</td><td style="text-align:right">${amtCell(c,x)}</td><td style="text-align:right;font-weight:700">${okMin(c,x)?(catCfg(c,x.cat).mode==='total'?'—':rs(autoCash(c,x))):'<span title="Below the minimum set for each entry" style="color:var(--orange);font-size:.66rem">below min</span>'}</td></tr>`).join('')}</tbody></table>`
       :'<div style="padding:26px;text-align:center;color:var(--gray)">No entries found for these dates and types</div>';
     pn();
   }
   function pn(){ const s=pick.all.filter(x=>pick.sel.has(x.src+'|'+x.id)), c=list.find(x=>x.id===pick.cid); $('ct_p_n').textContent=s.length?`${s.length} selected · Cash ${rs(s.reduce((t,x)=>t+autoCash(c,x),0))}`:''; }
-  function savePick(){ return guard(async()=>{
+  function savePick(ok){ return guard(async()=>{
     const es=pick.all.filter(x=>pick.sel.has(x.src+'|'+x.id)); if(!es.length){ toast('Please tick at least one entry','error'); return; }
     const oth=es.filter(e=>inOf(e.src,e.id).length);
     if(oth.length && !confirm(`${oth.length} of these are already in another contest. Cash will be counted in both.\n\nAdd anyway?`)) return;
-    const n=await pushItems(pick.cid,es,null); if(n<0) return;
+    const n=await pushItems(pick.cid,es,null,ok); if(n<0) return;
     closeModal('contestModal'); toast(`🏆 ${n} entries added`,'success'); render(true);
   }); }
 
@@ -436,7 +452,7 @@ window.CONTEST = (function(){
       const bar=g=>{ const v=z.a[g], p=Math.min(100,Math.round(v/N(q[g])*100)); return `<div style="margin-bottom:3px"><b>${gv(g,v)}</b> <span style="color:var(--gray)">/ ${gv(g,q[g])}${g==='num'?'':' '+GL[g]}</span><div style="height:5px;background:#e2e8f0;border-radius:4px;margin-top:2px;min-width:90px"><div style="height:5px;border-radius:4px;width:${p}%;background:${p>=100?'#16a34a':'#f59e0b'}"></div></div></div>`; };
       const rest=info.filter(g=>!G.includes(g)&&(g==='num'||z.a[g]>0)).map(g=>g==='num'?`${z.a.num} entries`:`${rs(z.a[g])}${g==='amt'?'':' '+GL[g]}`).join(' · ');
       return `<td style="vertical-align:top">${G.map(bar).join('')}${rest?`<div style="${G.length?'font-size:.62rem;color:var(--gray)':'font-weight:700'}">${rest}</div>`:''}
-        <div style="font-size:.7rem;margin-top:2px">${z.locked?`<span style="color:var(--gray)">${q.mode==='total'?'':`<s>${rs(z.a.cash)}</s> `}<span style="color:var(--orange)">target not complete</span></span>`:`${z.met?'🎯 ':''}Cash <b style="color:var(--green)">${rs(z.pay)}</b>`}</div>${z.w.n?`<div style="font-size:.6rem;color:var(--orange)">+${z.w.n} pending approval</div>`:''}</td>`; };
+        <div style="font-size:.7rem;margin-top:2px">${z.locked?`<span style="color:var(--gray)">${q.mode==='total'?'':`<s>${rs(z.a.cash)}</s> `}<span style="color:var(--orange)">target not complete</span></span>`:`${z.met?'🎯 ':''}Cash <b style="color:var(--green)">${rs(z.pay)}</b>`}</div>${z.w.n?`<div style="font-size:.6rem;color:var(--orange)">+${z.w.n} pending in contest</div>`:''}</td>`; };
     const its=R.items.filter(x=>!fRm||(rmKey(x.rm)||'—')===fRm).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
     box.innerHTML=`
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px">${list.map(x=>`<button class="btn ${x.id===c.id?'btn-primary':'btn-outline'}" style="font-size:.76rem;padding:6px 13px;${x.closed&&x.id!==c.id?'opacity:.6':''}" onclick="CONTEST.sel('${esc(x.id)}')">${x.closed?'🔒':'🏆'} ${esc(x.name)}</button>`).join('')}</div>
@@ -444,17 +460,17 @@ window.CONTEST = (function(){
         <div><div style="font-weight:800;font-size:1rem">${esc(c.name)} ${c.closed?'<span class="badge b-closed">Closed</span>':''}</div>
           <div style="font-size:.76rem;color:var(--gray);margin-top:3px">${fmtDate(c.from)} – ${fmtDate(c.to)}${N(c.bonus)?` · 🎯 All-target bonus <b>${rs(c.bonus)}</b>`:''}${c.note?' · '+esc(c.note):''}${cats.map(k=>`<div style="margin-top:3px">${ruleText(c,k)}</div>`).join('')}</div></div>
         <div style="display:flex;gap:7px;flex-wrap:wrap">${c.closed?'':`<button class="btn btn-success" onclick="CONTEST.openPick('${esc(c.id)}')">➕ Add Business</button>`}<button class="btn btn-outline" onclick="CONTEST.openEdit('${esc(c.id)}')">✏️ Edit</button><button class="btn btn-outline" onclick="CONTEST.exportX('${esc(c.id)}')">⬇️ Export</button><button class="btn btn-outline" onclick="CONTEST.toggleClose('${esc(c.id)}')">${c.closed?'🔓 Re-open':'🔒 Close'}</button></div></div></div>
-      <div class="sq-stat-strip" style="padding:0 0 12px">${chip(R.items.length,'Entries','#132039')}${chip(rs(sum(r=>r.total)),'Total cash','#0f7a45')}${chip(rs(sum(r=>r.paid)),'Paid','#0891b2')}${chip(rs(sum(r=>Math.max(0,r.bal))),'Balance to pay','#c0392b')}${chip(rs(sum(r=>r.waitCash)),'Waiting for approval','#c2600a')}${R.tg.length?chip(sum(r=>r.done),'Targets completed','#6d28d9'):''}</div>
+      <div class="sq-stat-strip" style="padding:0 0 12px">${chip(R.items.length,'Entries','#132039')}${chip(rs(sum(r=>r.total)),'Total cash','#0f7a45')}${chip(rs(sum(r=>r.paid)),'Paid','#0891b2')}${chip(rs(sum(r=>Math.max(0,r.bal))),'Balance to pay','#c0392b')}${chip(rs(sum(r=>r.waitCash)),'Pending in contest','#c2600a')}${R.tg.length?chip(sum(r=>r.done),'Targets completed','#6d28d9'):''}</div>
       <div class="tbl-wrap" style="margin-bottom:14px"><div class="tbl-scroll"><table><thead><tr><th>RM</th>${cats.map(k=>`<th>${CATS[k].icon} ${CATS[k].label}</th>`).join('')}${N(c.bonus)?'<th style="text-align:right">Target bonus</th>':''}<th style="text-align:right">Total cash</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${
         R.rows.length?R.rows.map(r=>`<tr style="${fRm===r.key?'background:#e0f7fc':''}"><td><a href="#" style="font-weight:800;color:var(--teal)" title="Show only this RM's entries" onclick="event.preventDefault();CONTEST.rm(this.dataset.k)" data-k="${esc(r.key)}">${esc(r.rm)}</a>${r.met?' <span title="All targets completed">🎯✅</span>':''}</td>${cats.map(k=>cell(r,k)).join('')}
           ${N(c.bonus)?`<td style="text-align:right">${r.bonus?rs(r.bonus):'—'}</td>`:''}<td style="text-align:right;font-weight:800">${rs(r.total)}</td><td style="text-align:right;color:var(--green)">${rs(r.paid)}</td><td style="text-align:right;font-weight:800;color:${r.bal>0?'var(--red)':'var(--gray)'}">${r.bal<0?`${rs(-r.bal)} extra paid`:rs(r.bal)}</td>
           <td><button class="btn btn-outline" style="padding:3px 10px;font-size:.7rem" data-k="${esc(r.key)}" onclick="CONTEST.openPay('${esc(c.id)}',this.dataset.k)">💵 Pay</button></td></tr>`).join('')
         :`<tr><td colspan="${cats.length+7}" style="padding:24px;text-align:center;color:var(--gray)">No business added yet — click ➕ Add Business, or the 🏆 button on any Demat / MF entry</td></tr>`}</tbody></table></div></div>
-      ${R.items.length?`<div style="font-weight:800;margin:4px 0 8px">📋 Entries (${its.length})${fRm?` <span style="font-size:.76rem;font-weight:600">RM: ${esc(fRm)} <a href="#" onclick="event.preventDefault();CONTEST.rm('')" style="color:var(--teal)">✕ show all</a></span>`:''}</div>
-      <div class="tbl-wrap"><div class="tbl-scroll"><table><thead><tr><th>Date</th><th>Client</th><th>RM</th><th>Business</th><th style="text-align:right">Amount</th><th style="text-align:right">Cash incentive</th><th>Status</th><th></th></tr></thead><tbody>${its.map(x=>`<tr style="${x.status==='Deleted'||x.status==='Declined'?'opacity:.55':''}"><td style="white-space:nowrap">${fmtDate(x.date)}</td><td><b>${esc(x.client||'—')}</b></td><td>${esc(x.rm||'—')}</td><td>${(CATS[x.cat]||{}).icon||''} ${esc(x.type||'')}</td><td style="text-align:right">${amtCell(c,x)}</td>
+      ${R.items.length?`<div style="font-weight:800;margin:4px 0 8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>📋 Entries (${its.length})</span>${its.some(x=>x.status==='Pending')?`<button class="btn btn-success" style="padding:4px 12px;font-size:.74rem" onclick="CONTEST.approveAll('${esc(c.id)}')">✅ Approve all pending (${its.filter(x=>x.status==='Pending').length})</button>`:''}${fRm?` <span style="font-size:.76rem;font-weight:600">RM: ${esc(fRm)} <a href="#" onclick="event.preventDefault();CONTEST.rm('')" style="color:var(--teal)">✕ show all</a></span>`:''}</div>
+      <div class="tbl-wrap"><div class="tbl-scroll"><table><thead><tr><th>Date</th><th>Client</th><th>RM</th><th>Business</th><th style="text-align:right">Amount</th><th style="text-align:right">Cash incentive</th><th>Contest status</th><th></th></tr></thead><tbody>${its.map(x=>`<tr style="${x.status==='Deleted'||x.status==='Declined'?'opacity:.55':''}"><td style="white-space:nowrap">${fmtDate(x.date)}</td><td><b>${esc(x.client||'—')}</b>${mainNo(x.main)}</td><td>${esc(x.rm||'—')}</td><td>${(CATS[x.cat]||{}).icon||''} ${esc(x.type||'')}</td><td style="text-align:right">${amtCell(c,x)}</td>
         <td style="text-align:right;font-weight:700">${x.low&&!x.manual?'<span title="Below the minimum set for each entry — not counted" style="color:var(--orange);font-size:.66rem">below min</span>':(catCfg(c,x.cat)||{}).mode==='total'&&!x.manual?'<span style="color:var(--gray);font-size:.66rem">in total</span>':x.locked&&x.status==='Approved'?`<span style="color:var(--gray)" title="Given after the target is complete">⏳ ${rs(x.cash)}</span>`:rs(x.cash)}${x.manual?' <span style="font-size:.6rem;background:#fde68a;color:#92400e;border-radius:6px;padding:0 5px">manual</span>':''}</td><td>${x.status==='Deleted'?'<span class="badge b-closed" title="The original entry was deleted — not counted">Entry deleted</span>':bizStatusBadge(x.status)}</td>
-        <td style="white-space:nowrap"><button class="btn-icon" title="Change cash incentive${x.cat==='demat'?' / margin / brokerage':''}" onclick="CONTEST.editCash('${esc(c.id)}','${x.src}','${esc(x.id)}')">✏️</button> <button class="btn-icon" title="Remove from contest" style="color:var(--red)" onclick="CONTEST.removeItem('${esc(c.id)}','${x.src}','${esc(x.id)}')">✕</button></td></tr>`).join('')}</tbody></table></div></div>
-      <div style="font-size:.74rem;color:var(--gray);margin-top:8px">Cash counts only for Approved entries. This is separate from the normal incentive — nothing here goes to the HR Portal or salary.${usesMg(c)?' Margin = Ac Balance + Stock Value from the latest RMS risk file (fixed when you close the contest).':''}${usesBrok(c)?' Brokerage = client brokerage uploaded in the HR Portal, from the opening month to the contest end month.':''}</div>`:''}`;
+        <td style="white-space:nowrap">${x.status==='Deleted'?'':`${x.status!=='Approved'?`<button class="btn-icon" title="Approve in contest" onclick="CONTEST.setSt('${esc(c.id)}',['${x.src}|${esc(x.id)}'],'ok')">✅</button> `:''}${x.status!=='Declined'?`<button class="btn-icon" title="Decline in contest" onclick="CONTEST.setSt('${esc(c.id)}',['${x.src}|${esc(x.id)}'],'no')">❌</button> `:''}${x.status!=='Pending'?`<button class="btn-icon" title="Set back to pending" onclick="CONTEST.setSt('${esc(c.id)}',['${x.src}|${esc(x.id)}'],null)">↩️</button> `:''}`}<button class="btn-icon" title="Change cash incentive${x.cat==='demat'?' / margin / brokerage':''}" onclick="CONTEST.editCash('${esc(c.id)}','${x.src}','${esc(x.id)}')">✏️</button> <button class="btn-icon" title="Remove from contest" onclick="CONTEST.removeItem('${esc(c.id)}','${x.src}','${esc(x.id)}')">🗑️</button></td></tr>`).join('')}</tbody></table></div></div>
+      <div style="font-size:.74rem;color:var(--gray);margin-top:8px">Cash counts only for entries approved here in the contest — the approval on the Demat / MF page does not matter. This is separate from the normal incentive — nothing here goes to the HR Portal or salary.${usesMg(c)?' Margin = Ac Balance + Stock Value from the latest RMS risk file (fixed when you close the contest).':''}${usesBrok(c)?' Brokerage = client brokerage uploaded in the HR Portal, from the opening month to the contest end month.':''}</div>`:''}`;
   }
   function exportX(id){
     const c=list.find(x=>x.id===id); if(!c) return; const R=calc(c), S=f=>R.rows.reduce((s,r)=>s+N(f(r)),0);
@@ -470,14 +486,14 @@ window.CONTEST = (function(){
     const note=x=>x.status!=='Approved'?'Not counted':x.low&&!x.manual?'Below minimum':x.locked?'Target not complete':(catCfg(c,x.cat)||{}).mode==='total'&&!x.manual?'In total':'Given';
     dnXlsxBook(`Contest_${c.name.replace(/[^A-Za-z0-9]+/g,'_')}_${today()}.xlsx`,[
       {name:'RM Summary',title:'🏆 '+head,headerHeight:34,columns:cols,rows:R.rows.map(r=>get.map(f=>f(r))),totalRow:tot},
-      {name:'Entries',title:'Entries — '+head,columns:[{header:'Date',width:12},{header:'Client',width:28},{header:'RM',width:14},{header:'Type',width:15},{header:'Business',width:36},{header:'Amount',money:true,width:14},{header:'Margin',money:true,width:13},{header:'Brokerage',money:true,width:13},{header:'Cash incentive',money:true,width:14},{header:'Cash status',width:18},{header:'Status',width:12,color:v=>dnStatusColor(v)}],
+      {name:'Entries',title:'Entries — '+head,columns:[{header:'Date',width:12},{header:'Client',width:28},{header:'RM',width:14},{header:'Type',width:15},{header:'Business',width:36},{header:'Amount',money:true,width:14},{header:'Margin',money:true,width:13},{header:'Brokerage',money:true,width:13},{header:'Cash incentive',money:true,width:14},{header:'Cash status',width:18},{header:'Contest status',width:14,color:v=>dnStatusColor(v)}],
         rows:R.items.map(x=>[fmtDate(x.date),x.client,x.rm,(CATS[x.cat]||{}).label||'',x.type,x.amount||'',x.cat==='demat'&&(usesMg(c)||x.mgM)?x.mg:'',x.cat==='demat'&&(usesBrok(c)||x.brM)?x.br:'',x.cash,note(x),x.status])},
       {name:'Cash Paid',title:'Cash paid — '+head,columns:[{header:'Date',width:12},{header:'RM',width:16},{header:'Amount',money:true,width:13},{header:'Note',width:30},{header:'Saved by',width:14}],
         rows:(c.payments||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(p=>[fmtDate(p.date),p.rm,p.amt,p.note||'',p.by||'']),totalRow:['TOTAL','',S(r=>r.paid),'','']}
     ]);
   }
 
-  return { btn, render, openAdd, openEdit, openPick, openPay, saveAdd, saveEdit, savePick, savePay, delPay, removeItem, editCash, saveCash, del, toggleClose, exportX,
+  return { btn, render, openAdd, openEdit, openPick, openPay, saveAdd, saveEdit, savePick, savePay, delPay, removeItem, editCash, saveCash, setSt, approveAll, del, toggleClose, exportX,
     sel:id=>{ curId=id; fRm=''; render(true); }, rm:k=>{ fRm=fRm===k?'':k; render(true); },
     _tg:tgl, _prev:prev, _pr:pr, _pt:(k,on)=>{ on?pick.sel.add(k):pick.sel.delete(k); pn(); }, _pa:on=>{ pvis().forEach(x=>on?pick.sel.add(x.src+'|'+x.id):pick.sel.delete(x.src+'|'+x.id)); pr(); },
     _calc:id=>calc(list.find(x=>x.id===id)) };
