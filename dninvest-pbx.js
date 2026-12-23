@@ -251,10 +251,26 @@ window.PBX = (function(){
      dono branch ka "Last updated" alag dikhta hai. PBX line / agent → branch yaad
      rehta hai (pbx_settings.data.branch), agli baar apne-aap chuna jaata hai —
      purani (bina br wali) calls bhi isi se branch me bant jaati hain. */
-  const BR = {names:['Branch 1','Branch 2'], ag:{}};
+  // Broker group code file me baar-baar aata hai: 437 = Bistupur, 1278 = Sakchi (Dilip, 23-Dec-2026)
+  const BR_DEF = ['Bistupur','Sakchi'], BR_CODE = ['437','1278'];
+  const BR = {names:BR_DEF.slice(), ag:{}};
+  const BR_RX = BR_CODE.map(c=>new RegExp('(^|[^\\d.])'+c+'(?![\\d.])'));   // poora number — 9437… / 437.5 nahi
+  const codeIn = t => { t=String(t==null?'':t); const a=BR_RX[0].test(t), b=BR_RX[1].test(t); return a===b ? null : (a?0:1); };
+  // Poori file me kitni row me code hai → {br, hit:[437 rows, 1278 rows], rows}
+  function scanBr(wb, fname){
+    const hit=[0,0]; let rows=0;
+    wb.SheetNames.forEach(sn=>XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:true}).forEach(r=>{
+      const cells=r.filter(x=>!(x instanceof Date) && clean(x)!==''); if(cells.length<3) return;
+      rows++; [0,1].forEach(i=>{ if(cells.some(x=>BR_RX[i].test(String(x)))) hit[i]++; });
+    }));
+    const w=hit[0]>=hit[1]?0:1, l=1-w;
+    let br = (hit[w]>=Math.max(1,rows*0.3) && hit[w]>=hit[l]*3) ? w : null;
+    if(br===null && !(hit[0]&&hit[1])) br=codeIn(fname);        // file ke naam me code
+    return {br, hit, rows, mixed: hit[0]>=rows*0.1 && hit[1]>=rows*0.1 && !!rows};
+  }
   const isBr = b => b===0 || b===1;
-  const brOf = e => isBr(e.br) ? e.br : isBr(BR.ag[e.agent]) ? BR.ag[e.agent] : isBr(BR.ag[e.line]) ? BR.ag[e.line] : null;
-  let pvBr=null, pvBrAuto=null;
+  const brOf = e => isBr(e.br) ? e.br : isBr(BR.ag[e.agent]) ? BR.ag[e.agent] : isBr(BR.ag[e.line]) ? BR.ag[e.line] : codeIn([e.trunk,e.location,e.terminal].filter(Boolean).join(' | '));
+  let pvBr=null, pvBrAuto=null, pvScan=null;
   function detectBr(calls){
     const v=[0,0]; calls.forEach(c=>{ if(!c.system && isBr(BR.ag[c.agent])) v[BR.ag[c.agent]]++; });
     const t=v[0]+v[1]; return t && Math.max(v[0],v[1])/t>=0.8 ? (v[0]>=v[1]?0:1) : null;
@@ -285,7 +301,7 @@ window.PBX = (function(){
     await loadRmMap();
     const a=prompt('Name of the first branch:',BR.names[0]); if(a===null) return;
     const b=prompt('Name of the second branch:',BR.names[1]); if(b===null) return;
-    BR.names=[a.trim()||'Branch 1', b.trim()||'Branch 2'];
+    BR.names=[a.trim()||BR_DEF[0], b.trim()||BR_DEF[1]];
     await saveRmMap();
     paintBr();
     const m=$('pbxVerModal'); if(m && m.classList.contains('open')) runVerify(true);
@@ -298,7 +314,7 @@ window.PBX = (function(){
   function paintBr(){
     const box=$('pbx-br'); if(!box || !parsed) return;
     const d=parsed.calls.map(c=>c.date).sort().pop(), mem=(archMem[KEY+'|'+d.slice(0,7)]||{}).data;
-    box.innerHTML=`<div class="pbx-h">🏢 Which branch is this file from? <small>${pvBrAuto!==null&&pvBr===pvBrAuto?'Selected automatically from the PBX lines / agents':'Please choose'}</small></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">${brButtons(pvBr, mem?brStat(mem.filter(e=>e.date===d)):null, i=>`PBX._br(${i})`)}</div>`;
+    box.innerHTML=`<div class="pbx-h">🏢 Which branch is this file from? <small>${pvBrAuto!==null&&pvBr===pvBrAuto?(pvScan&&pvScan.br!==null?`✅ Selected automatically — code <b>${BR_CODE[pvBr]}</b> found in the file`:'Selected automatically from the PBX lines / agents'):pvScan&&pvScan.mixed?'⚠️ Both 437 and 1278 were found in this file — please choose':'Please choose'}</small></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">${brButtons(pvBr, mem?brStat(mem.filter(e=>e.date===d)):null, i=>`PBX._br(${i})`)}</div>`;
   }
   // Order file ke liye popup → 0 / 1 / null (cancel)
   function askBranch(fname, info, S){
@@ -323,7 +339,7 @@ window.PBX = (function(){
           const doc = await fdb.collection('crm_data').doc('pbx_settings').get();
           rmMap = (doc.exists && doc.data() && doc.data().data && doc.data().data.rmMap) ? doc.data().data.rmMap : {};
           const b = (doc.exists && doc.data() && doc.data().data && doc.data().data.branch) || {};
-          if(Array.isArray(b.names) && b.names.length===2) BR.names=b.names.map((n,i)=>String(n||'').trim()||'Branch '+(i+1));
+          if(Array.isArray(b.names) && b.names.length===2) BR.names=b.names.map((n,i)=>{ n=String(n||'').trim(); return (!n || /^branch \d$/i.test(n)) ? BR_DEF[i] : n; });
           BR.ag=b.ag||{};
           rmMapLoaded = true;
         }
@@ -494,7 +510,8 @@ window.PBX = (function(){
         $('pbx-preview').innerHTML=`<div class="pbx-load"><div class="pbx-spin"></div> Checking which calls are already saved…</div>`;
         const saved=await Promise.race([checkExisting(calls), sleep(6000).then(()=>-1)]);
         matchAll(calls);
-        pvBr=pvBrAuto=detectBr(calls);
+        pvScan=scanBr(wb,file.name);
+        pvBr=pvBrAuto = pvScan.br!==null ? pvScan.br : pvScan.mixed ? null : detectBr(calls);
         parsed={calls,dupes,bad,file:file.name,saved};
         renderPreview();
       }catch(err){
@@ -823,7 +840,7 @@ window.PBX = (function(){
   async function doImport(){
     if(!parsed) return;
     if(!isBr(pvBr)){ toast('Please choose the branch first','error'); const b=$('pbx-br'); if(b) b.scrollIntoView({behavior:'smooth',block:'center'}); return; }
-    if(pvBrAuto!==null && pvBr!==pvBrAuto && !confirm(`These PBX lines / agents were saved under "${BR.names[pvBrAuto]}" earlier.\n\nSave this file under "${BR.names[pvBr]}"?`)) return;
+    if(pvBrAuto!==null && pvBr!==pvBrAuto && !confirm(`${pvScan&&pvScan.br!==null?`Code ${BR_CODE[pvBrAuto]} (${BR.names[pvBrAuto]}) was found in this file.`:`These PBX lines / agents were saved under "${BR.names[pvBrAuto]}" earlier.`}\n\nSave this file under "${BR.names[pvBr]}"?`)) return;
     const btn=$('pbxImportGo');
     btn.disabled=true; btn.textContent='⏳ Saving…';
     try{
@@ -1571,7 +1588,8 @@ window.PBX = (function(){
         await Promise.race([loadRmMap(), sleep(4000)]);
         const days=[...new Set(list.map(o=>o.date))].sort(), lastD=days[days.length-1];
         const old=await loadArch(OKEY,lastD.slice(0,7),null,{fresh:true}).catch(()=>null);
-        const br=await askBranch(f.name, `${nf(list.length)} orders · ${days.map(d=>fmtDate(d)).join(', ')}`, old?brStat(old.filter(o=>o.date===lastD)):null);
+        const sc=scanBr(wb,f.name);
+        const br=sc.br!==null ? sc.br : await askBranch(f.name, `${sc.mixed?'⚠️ Both 437 and 1278 were found in this file.<br>':''}${nf(list.length)} orders · ${days.map(d=>fmtDate(d)).join(', ')}`, old?brStat(old.filter(o=>o.date===lastD)):null);
         if(br===null){ toast('Upload cancelled — nothing was saved'); runOrders(); return; }
         body.innerHTML=`<div class="pbx-load"><div class="pbx-spin"></div> Saving ${nf(list.length)} orders…</div>`;
         await window.waitForFdb(8000);
