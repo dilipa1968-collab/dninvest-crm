@@ -67,7 +67,7 @@ input,select,textarea,button{font-family:inherit}
   <div style="max-width:480px;margin:0 auto;min-height:100%;display:flex;flex-direction:column">
     <div style="text-align:center;margin:22px 0 22px">
       <div class="qp-brand-pill"><span id="qp-brand-title">🎯 D N Investment</span></div>
-      <div style="font-size:.78rem;color:#a5b4fc;margin-top:10px;letter-spacing:.18em;font-weight:700">✨ SEMINAR QUIZ ✨</div>
+      <div id="qp-brand-sub" style="visibility:hidden;font-size:.78rem;color:#a5b4fc;margin-top:10px;letter-spacing:.18em;font-weight:700">✨ SEMINAR QUIZ ✨</div>
     </div>
     <div id="qp-content" style="flex:1"></div>
   </div>
@@ -106,12 +106,16 @@ input,select,textarea,button{font-family:inherit}
               <div id="quiz-player-names" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"></div>
               <div style="margin-top:10px"><button class="btn btn-teal" style="padding:8px 14px;font-size:.85rem" onclick="QUIZ.openScreen()">🖥️ Open Big Screen (LCD)</button></div>
               <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
-                <label style="font-size:.82rem;font-weight:700;display:block;margin-bottom:5px">🖥️ Big Screen Title (name shown at the top)</label>
+                <label style="font-size:.82rem;font-weight:700;display:block;margin-bottom:5px">🖥️ Title (name shown at the top — players’ phones and big screen)</label>
                 <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                   <input type="text" id="quiz-screen-title" placeholder="D N INVESTMENT" maxlength="60" style="flex:1;min-width:180px;padding:7px 9px;font-size:.85rem;border:1px solid var(--border);border-radius:6px">
+                </div>
+                <label style="font-size:.82rem;font-weight:700;display:block;margin:9px 0 5px">✨ Line below the title (players’ phones)</label>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  <input type="text" id="quiz-sub-title" placeholder="Leave empty to hide this line" maxlength="60" onkeydown="if(event.key==='Enter')QUIZ.saveScreenTitle()" style="flex:1;min-width:180px;padding:7px 9px;font-size:.85rem;border:1px solid var(--border);border-radius:6px">
                   <button class="btn btn-teal" style="padding:7px 14px;font-size:.82rem" onclick="QUIZ.saveScreenTitle()">💾 Save</button>
                 </div>
-                <div style="font-size:.72rem;color:var(--gray);margin-top:5px">This name will show at the top of the big screen. "· QUIZ TIME ✨" is added automatically. It syncs across all devices.</div>
+                <div style="font-size:.72rem;color:var(--gray);margin-top:5px">Write anything, e.g. PICNIC QUIZ or FUN TIME — leave the second box empty to hide that line. On the big screen "· QUIZ TIME ✨" is added after the title. Updates live on all devices.</div>
               </div>
             </div>
           </div>
@@ -191,6 +195,8 @@ window.QUIZ = (function(){
   var ANSWERKEY = function(){ return window.fdb.collection('quiz').doc('answerkey'); };
   var RESULTSLOG = function(){ return DOC().collection('resultsLog'); };
   var linksState = { feedbackOpen:true, quizOpen:true };
+  // Title ke neeche ki line (host jo chahe likhe): kabhi save nahi hui = SEMINAR QUIZ, khaali save = line chhupi
+  function subTitle(v){ return typeof v.playSubtitle==='string' ? v.playSubtitle.trim() : 'SEMINAR QUIZ'; }
   var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); };
 
   // ── Auto Bilingual (Hindi + English) — question aur options hamesha dono bhasha mein dikhte hain,
@@ -615,6 +621,8 @@ window.QUIZ = (function(){
       if(cb) cb.checked = !!v.requireMobile;
       var ti=document.getElementById('quiz-screen-title');
       if(ti && document.activeElement!==ti) ti.value = (v.screenTitle||'');
+      var su=document.getElementById('quiz-sub-title');
+      if(su){ su.dataset.ok='1'; if(document.activeElement!==su) su.value = subTitle(v); }
     }, function(){});
   }
 
@@ -622,7 +630,7 @@ window.QUIZ = (function(){
     await window.waitForFdb(8000); if(!window.fdb){ alert('Could Not Connect. Please Refresh.'); return; }
     var ti=document.getElementById('quiz-screen-title');
     var val = ti ? (ti.value||'').trim().slice(0,60) : '';
-    try{ await LINKS().set({ screenTitle: val }, {merge:true}); alert('✅ Title Saved. It Will Update Automatically On The Big Screen.'); }
+    try{ var su=document.getElementById('quiz-sub-title'); var upd={ screenTitle: val }; if(su && su.dataset.ok) upd.playSubtitle=su.value.trim(); await LINKS().set(upd, {merge:true}); alert('✅ Saved. It Will Update Automatically On All Phones And The Big Screen.'); }
     catch(e){ alert('Save Failed: '+(e&&e.message||e)); }
   }
 
@@ -1412,6 +1420,8 @@ window.QUIZ = (function(){
       player.linkOpen = v.quizOpen!==false;
       player.requireMobile = !!v.requireMobile;
       var bt=document.getElementById('qp-brand-title'); if(bt) bt.textContent='🎯 '+((v.screenTitle||'').trim()||'D N Investment');
+      var bs=document.getElementById('qp-brand-sub'), sb=subTitle(v); if(bs){ bs.textContent = sb ? '✨ '+sb+' ✨' : ''; bs.style.visibility='visible'; bs.style.display = sb?'':'none'; }
+      document.title = ((v.screenTitle||'').trim()||'D N Investment') + (sb?' — '+sb:'');
       if(!player.linkOpen){ location.replace('https://dninvestment.in'); return; } // quiz closed → website pe bhej do
       var canAutoJoin = player.name && (!player.requireMobile || player.mobile);
       if(!player.started){ player.started=true; if(canAutoJoin){ joinAndListen(); } else { renderNameForm(); } }
@@ -1481,7 +1491,7 @@ window.QUIZ = (function(){
       + '<input id="qp-name" placeholder="👤 Aapka Naam" class="qp-input" style="margin-bottom:14px">'
       + mobileField
       + '<button id="qp-join-btn" class="qp-cta">Join Quiz →</button>'
-      + '<div style="text-align:center;font-size:.75rem;color:#94a3b8;margin-top:16px">🎁 The winner will receive a prize at the seminar</div>'
+      + '<div style="text-align:center;font-size:.75rem;color:#94a3b8;margin-top:16px">🎁 The winner will receive a prize</div>'
       + '</div>';
     var inp=document.getElementById('qp-name'); if(inp) inp.focus();
     document.getElementById('qp-join-btn').onclick=async function(){
