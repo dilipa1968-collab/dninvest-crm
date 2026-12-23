@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-12-23-branch2';
+  const APP_VERSION = '2026-12-23-scroll1';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -534,7 +534,7 @@ th .col-filter-active-dot{display:inline-block;width:6px;height:6px;border-radiu
   overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);}
 .modal.wide{width:900px;}
 .modal-hdr{background:linear-gradient(90deg,var(--teal) 0%,var(--navy3) 60%,var(--navy) 100%);color:#fff;padding:13px 24px;display:flex;
-  justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1;
+  justify-content:space-between;align-items:center;position:sticky;top:0;z-index:30;
   border-radius:16px 16px 0 0;box-shadow:0 2px 8px rgba(0,0,0,.15);}
 .modal-hdr h3{font-size:1rem;font-weight:800;}
 .modal-close{background:none;border:none;color:#fff;font-size:1.5rem;cursor:pointer;line-height:1;}
@@ -3552,7 +3552,7 @@ setInterval(function(){
   });
 },1200);
 </script>
-<script src="dninvest-pbx.js?v=2026-12-23-branch2"></script>
+<script src="dninvest-pbx.js?v=2026-12-23-scroll1"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">

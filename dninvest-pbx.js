@@ -154,6 +154,7 @@ window.PBX = (function(){
 /* CRM ka global "tbody td{max-width:180px;nowrap;ellipsis}" PBX tables pe na lage — poora text dikhe */
 .pbx-tbl tbody td,.pbx-tbl tfoot td{max-width:none;overflow:visible;text-overflow:clip;white-space:normal;text-transform:none}
 .pbx-tbl td.num{white-space:nowrap}
+.pbx-box:not(.scroll) .pbx-tbl thead th{position:relative!important;top:auto!important}
 .pbx-box.scroll .pbx-tbl thead th{position:sticky;top:0;z-index:1}
 .pbx-tbl tfoot td{background:#eef2f7;font-weight:800;color:var(--navy);border-top:2px solid #cbd5e1;padding:8px 10px}
 .pbx-clk{cursor:pointer}
