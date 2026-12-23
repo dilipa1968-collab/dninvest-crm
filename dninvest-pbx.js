@@ -455,6 +455,7 @@ window.PBX = (function(){
     if(!(+ex.dur_sec) && +e.dur_sec) ex.dur_sec=e.dur_sec;
     if(ex.ring_sec==null && e.ring_sec!=null) ex.ring_sec=e.ring_sec;     // purani saved call me ring nahi tha — dobara upload se bhar jaata hai
     if(!ex.by && e.by) ex.by=e.by;
+    if(e.uploaded_at && String(e.uploaded_at)>String(ex.uploaded_at||'')){ ex.uploaded_at=e.uploaded_at; ex.uploaded_by=e.uploaded_by||''; }   // dobara upload = naya "last updated" time
     const ks=new Set(ex.client_keys||[]); (e.client_keys||[]).forEach(k=>ks.add(k)); ex.client_keys=[...ks];
     const cs={}; (ex.clients||[]).concat(e.clients||[]).forEach(c=>{ if(c) cs[c.seg+'|'+c.id]=c; }); ex.clients=Object.values(cs);
   }
@@ -852,7 +853,8 @@ window.PBX = (function(){
     (entries||[]).forEach(e=>{
       if(!e || !e.date) return;
       const t0=e.time||'';
-      if(t0){ const c=cov[e.date]=cov[e.date]||{from:t0,to:t0,calls:0}; if(t0<c.from)c.from=t0; if(t0>c.to)c.to=t0; c.calls++; }
+      if(t0){ const c=cov[e.date]=cov[e.date]||{from:t0,to:t0,calls:0}; if(t0<c.from)c.from=t0; if(t0>c.to)c.to=t0; c.calls++;
+        if(e.uploaded_at && String(e.uploaded_at)>(c.upAt||'')){ c.upAt=String(e.uploaded_at); c.upBy=e.uploaded_by||''; } }
       if(isSys(e)) return;            // post-trade auto call — RM call nahi, match me mat gino
       (e.client_keys||[]).forEach(k=>push(byKey,k+'|'+e.date,e));
       if(e.mobile) push(byMob,e.mobile+'|'+e.date,e);
@@ -884,7 +886,14 @@ window.PBX = (function(){
   async function idbSet(k,v){ const db=await idb(); if(!db) return; try{ db.transaction('kv','readwrite').objectStore('kv').put(v,k); }catch(e){} }
 
   const archMem={}, archFlight={};
-  const sig = d => !d ? '' : d.length+'|'+((d[0]||{}).id||'')+'|'+((d[d.length-1]||{}).id||'');
+  const lastUp = d => (d||[]).reduce((m,e)=>e && e.uploaded_at && String(e.uploaded_at)>m.at ? {at:String(e.uploaded_at),by:e.uploaded_by||''} : m, {at:'',by:''});
+  const sig = d => !d ? '' : d.length+'|'+((d[0]||{}).id||'')+'|'+((d[d.length-1]||{}).id||'')+'|'+lastUp(d).at;
+  // 🕒 File last baar kab upload hui (23-Dec-2026, Dilip) — hamesha India time
+  function upTxt(at, by){
+    const d=new Date(at||''); if(!at || isNaN(d)) return '';
+    const dt=fmtDate(d.toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})), tm=d.toLocaleTimeString('en-US',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',hour12:true});
+    return `<div style="margin-top:3px;color:#0f1f3d">🕒 Last updated: <b>${esc(dt)}, ${esc(tm)}</b>${by?` by <b>${esc(by)}</b>`:''}</div>`;
+  }
   // key = 'pbx_calls' | 'call_logs' | 'trade_reco'; onUpdate = naya data aaya to kya karein
   // opts.fresh = server se taaza hi chahiye (upload / import ke turant baad)
   async function loadArch(key, month, onUpdate, opts){
@@ -1310,7 +1319,7 @@ window.PBX = (function(){
       }).filter(r=>!isExcl(r.rm) && (!myRm() || sameRm(r.rm,myRm())));   // back-office RM bahar; RM ko sirf apne clients
       const cov=idx.cov[date];
       $('pbxv-cov').innerHTML = cov
-        ? `<div class="pbx-cov">📞 PBX file for this day covers <b>${cov.from.slice(0,5)} – ${cov.to.slice(0,5)}</b> · ${nf(cov.calls)} calls${cov.to<FULL_DAY_AFTER?' <span style="color:#b45309;font-weight:700">· Not the full day — calls logged after this time show ❔</span>':''}</div>`
+        ? `<div class="pbx-cov">📞 PBX file for this day covers <b>${cov.from.slice(0,5)} – ${cov.to.slice(0,5)}</b> · ${nf(cov.calls)} calls${cov.to<FULL_DAY_AFTER?' <span style="color:#b45309;font-weight:700">· Not the full day — calls logged after this time show ❔</span>':''}${upTxt(cov.upAt,cov.upBy)}</div>`
         : '<div class="pbx-cov warn">⚠️ No PBX file has been uploaded for this day. Please use <b>📞 PBX Import</b> first.</div>';
       // RM filter options
       const sel=$('pbxv-rm'), keep=sel.value;
@@ -1585,8 +1594,8 @@ window.PBX = (function(){
       }).filter(r=>!isExcl(r.rm) && (!myRm() || sameRm(r.rm,myRm())));
       const cov=idx.cov[date];
       $('pbxv-cov').innerHTML =
-        (dayList.length ? '' : `<div class="pbx-cov warn">⚠️ No order-call file has been uploaded for this day.${canUse()?' Use <b>⬆️ Upload order-call file</b>.':''}</div>`) +
-        (cov ? `<div class="pbx-cov">📞 PBX file for this day covers <b>${cov.from.slice(0,5)} – ${cov.to.slice(0,5)}</b> · ${nf(cov.calls)} calls${cov.to<FULL_DAY_AFTER?' <span style="color:#b45309;font-weight:700">· Not the full day — later orders show ❔</span>':''}</div>`
+        (dayList.length ? `<div class="pbx-cov">📑 Order-call file for this day · <b>${nf(dayList.length)}</b> orders${upTxt(lastUp(dayList).at,lastUp(dayList).by)}</div>` : `<div class="pbx-cov warn">⚠️ No order-call file has been uploaded for this day.${canUse()?' Use <b>⬆️ Upload order-call file</b>.':''}</div>`) +
+        (cov ? `<div class="pbx-cov">📞 PBX file for this day covers <b>${cov.from.slice(0,5)} – ${cov.to.slice(0,5)}</b> · ${nf(cov.calls)} calls${cov.to<FULL_DAY_AFTER?' <span style="color:#b45309;font-weight:700">· Not the full day — later orders show ❔</span>':''}${upTxt(cov.upAt,cov.upBy)}</div>`
              : '<div class="pbx-cov warn">⚠️ No PBX call file has been uploaded for this day. Please use <b>📞 PBX Import</b> first.</div>');
       const sel=$('pbxv-rm'), keep=sel.value;
       const rms=[...new Set(oRows.map(r=>r.rm).filter(Boolean))].sort();
