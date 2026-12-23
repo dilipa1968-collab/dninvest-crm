@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-12-23-scroll1';
+  const APP_VERSION = '2026-12-23-contest1';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -1472,6 +1472,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
         <span class="icon">🎯</span><span>Other Products</span><span class="badge-num" id="badge-op"></span>
       </div>
 
+      <div class="nav-item" onclick="showPage('contest')" id="nav-contest" style="display:none" title="Target contests — extra cash incentive, separate from the normal incentive">
+        <span class="icon">🏆</span> Contest / Target
+      </div>
+
       <div class="sidebar-section" id="bo-nav-section">Back Office</div>
       <div class="nav-item" onclick="showPage('bo-work')" id="nav-bo-work" title="Back office requests — ARN transfer, bank update, nominee, KYC and more">
         <span class="icon">🗂️</span> Back Office Work
@@ -1867,6 +1871,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <div class="page-title">MF Transactions</div>
           <div class="hdr-actions">
             <button class="btn btn-outline" onclick="exportMfTxns()">⬇️ Export</button>
+            <button class="btn btn-outline admin-only-inc" style="display:none" onclick="showPage('contest')">🏆 Contest</button>
             <button class="btn btn-outline admin-only-inc" style="display:none" onclick="INC.openSettings()">⚙️ Incentive Rates</button>
             <button class="btn btn-outline admin-only-inc" style="display:none" onclick="RMSUM.open()">📊 RM Summary</button>
             <button class="btn btn-outline admin-only-inc" style="display:none" onclick="MFUP.mfTemplate()">📄 Template</button>
@@ -2069,6 +2074,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <div class="page-title">Demat Account Opening</div>
           <div class="hdr-actions">
             <button class="btn btn-outline" onclick="exportEqDemat()">⬇️ Export</button>
+            <button class="btn btn-outline admin-only-inc" style="display:none" onclick="showPage('contest')">🏆 Contest</button>
             <button class="btn btn-outline admin-only-inc" style="display:none" onclick="INC.openSettings()">⚙️ Incentive Rates</button>
             <button class="btn btn-outline admin-only-inc" style="display:none" onclick="RMSUM.open()">📊 RM Summary</button>
             <button class="btn btn-outline admin-only-inc" style="display:none" onclick="MFUP.dematTemplate()">📄 Template</button>
@@ -2336,6 +2342,18 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
         <div id="op-table" style="overflow-x:auto"></div>
       </div>
       <!-- ══════ END OTHER PRODUCTS PAGE ══════ -->
+
+      <!-- ══════ CONTEST / TARGET BUSINESS PAGE (23-Dec-2026) ══════ -->
+      <div class="page" id="page-contest">
+        <div class="page-hdr">
+          <div class="page-title">🏆 Contest / Target Business</div>
+          <div class="hdr-actions">
+            <button class="btn btn-outline" onclick="CONTEST.render()">🔄 Refresh</button>
+            <button class="btn btn-primary" onclick="CONTEST.openEdit('')">+ New Contest</button>
+          </div>
+        </div>
+        <div id="ct-body"></div>
+      </div>
 
       <!-- ══════ BACK OFFICE WORK PAGE (17-Nov-2026) ══════ -->
       <div class="page" id="page-bo-work">
@@ -3524,11 +3542,14 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 <div id="syncBanner" style="display:none;position:fixed;top:50px;left:0;right:0;z-index:9999;background:#0d9488;color:#fff;text-align:center;font-size:.78rem;padding:4px 8px;font-weight:600">🔄 Syncing latest data from server…</div>
 
 
-<script src="dninvest-app-1.js?v=2026-12-22-fast1"></script>
+<script src="dninvest-app-1.js?v=2026-12-23-contest1"></script>
 
-<script src="dninvest-app-2.js?v=2026-12-22-fast1"></script>
+<script src="dninvest-app-2.js?v=2026-12-23-contest1"></script>
 
 <script src="dninvest-backoffice.js?v=2026-12-22-fast2"></script>
+
+<!-- 23-Dec-2026: Contest / target business — cash incentive, alag hisaab (Admin only) -->
+<script src="dninvest-contest.js?v=2026-12-23-contest1"></script>
 
 <script src="dninvest-profiles.js?v=2026-12-22-link1"></script>
 

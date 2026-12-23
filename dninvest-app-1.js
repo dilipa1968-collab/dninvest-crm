@@ -2836,6 +2836,7 @@ DB.syncFromFirebase().then(()=>{
   const leadsImportBtn=document.getElementById('leadsImportBtn');
   if(leadsImportBtn) leadsImportBtn.style.display=CU.role==='admin'?'inline-flex':'none';
   document.querySelectorAll('.admin-only-inc').forEach(el=>el.style.display=CU.role==='admin'?'inline-flex':'none');
+  { const nc=document.getElementById('nav-contest'); if(nc) nc.style.display=CU.role==='admin'?'':'none'; }   // 🏆 Contest — sirf Admin
   // Back Office: upload + view only — no manual Add Client/Investor
   const eqAddBtn=document.getElementById('eqAddClientBtn');
   if(eqAddBtn) eqAddBtn.style.display=CU.role==='backoffice'?'none':'';
@@ -3069,6 +3070,7 @@ function showPage(id){
   else if(id==='dashboard') refreshDash();
   else if(id==='other-products') renderOpPage();
   else if(id==='bo-work'){ if(window.BO) BO.render(); }
+  else if(id==='contest'){ if(window.CONTEST) CONTEST.render(); }
   requestAnimationFrame(()=>{ try{ document.querySelectorAll('#page-'+id+' table').forEach(t=>stickyLeftCols(t, stickyRuleFor(t))); }catch(_){} });
 
   closeSidebar();
@@ -4685,7 +4687,7 @@ const COL_CFG = {
   mf_txns: {
     cont:'mftxn-table',
     keys:['date','start_date','client','rm','type','fund','amount','incentive','crosscheck','status','source','actions'],
-    def:{date:84,start_date:84,client:140,rm:64,type:98,fund:190,amount:88,incentive:78,crosscheck:100,status:78,source:60,actions:105}
+    def:{date:84,start_date:84,client:140,rm:64,type:98,fund:190,amount:88,incentive:78,crosscheck:100,status:78,source:60,actions:158}
   }
 };
 function getColW(tid){
@@ -4694,6 +4696,7 @@ function getColW(tid){
   try{ saved=JSON.parse(localStorage.getItem('dninvest_colw_'+tid)||'{}'); }catch(e){}
   const w={};
   cfg.keys.forEach(k=>{ w[k]=(saved[k]&&saved[k]>=24)?saved[k]:cfg.def[k]; });
+  if(tid==='mf_txns' && w.actions<cfg.def.actions) w.actions=cfg.def.actions;   // 🏆 Contest button bhi poora dikhe
   return w;
 }
 function saveColW(tid,w){ try{ lsSet('dninvest_colw_'+tid, JSON.stringify(w)); }catch(e){} }
@@ -9767,7 +9770,7 @@ function renderMfTxnTable(){
             ${status!=='Declined'?`<button class="btn-icon" onclick="declineBusinessEntry('${e.id}')" title="Decline" style="color:var(--red)">❌</button>`:''}
             ${status!=='Pending'?`<button class="btn-icon" onclick="markPendingBusinessEntry('${e.id}')" title="Mark Pending" style="color:var(--gray)">↩️</button>`:''}
             <button class="btn-icon" onclick="editBusinessEntry('${e.id}')" title="Edit (all fields)">✏️</button>
-            <button class="btn-icon" onclick="deleteMfTxnEntry('${e.id}')" title="Delete" style="color:var(--red)">🗑️</button>`
+            <button class="btn-icon" onclick="deleteMfTxnEntry('${e.id}')" title="Delete" style="color:var(--red)">🗑️</button>${window.CONTEST?CONTEST.btn('mf',e):''}`
           : (hasMfDeskAccess(CU) ? `<button class="btn-icon" onclick="editBusinessEntry('${e.id}')" title="Edit">✏️</button>` : '')}</td>
         </tr>`;
       }).join('')}
@@ -10247,7 +10250,7 @@ function renderEqDematTable(){
             ${status!=='Declined'?`<button class="btn-icon" onclick="declineEqDematEntry('${e.id}')" title="Decline" style="color:var(--red)">❌</button>`:''}
             ${status!=='Pending'?`<button class="btn-icon" onclick="markPendingEqDematEntry('${e.id}')" title="Mark Pending" style="color:var(--gray)">↩️</button>`:''}
             <button class="btn-icon" onclick="editEqDematEntry('${e.id}')" title="Edit">✏️</button>
-            <button class="btn-icon" onclick="deleteEqDematEntry('${e.id}')" title="Delete" style="color:var(--red)">🗑️</button>`:(canRmEditDemat(e)?`<button class="btn-icon" onclick="editEqDematEntry('${e.id}')" title="Edit (until Admin approves)">✏️</button>`:'')}</td>
+            <button class="btn-icon" onclick="deleteEqDematEntry('${e.id}')" title="Delete" style="color:var(--red)">🗑️</button>${window.CONTEST?CONTEST.btn('demat',e):''}`:(canRmEditDemat(e)?`<button class="btn-icon" onclick="editEqDematEntry('${e.id}')" title="Edit (until Admin approves)">✏️</button>`:'')}</td>
         </tr>`;
       }).join('')}
     </tbody>

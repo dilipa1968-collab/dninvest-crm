@@ -1700,6 +1700,7 @@ const MFTBULK = {
         <button class="bb-btn bb-unmap" onclick="MFTBULK.pending()">↩️ Pending</button>
         <select id="mft-bb-rm" class="bb-sel"><option value="">— RM —</option>${rmOpts}</select>
         <button class="bb-btn bb-shift" onclick="MFTBULK.setRm()">⇅ Set RM</button>
+        <button class="bb-btn bb-set" onclick="CONTEST.openAdd('mf',[...MFTBULK.sel])">🏆 Contest</button>
         <button class="bb-btn bb-del" onclick="MFTBULK.del()">🗑️ Delete</button>
         <button class="bb-btn bb-close" onclick="MFTBULK.clear()">✕</button>
       </div>`;
@@ -2110,7 +2111,7 @@ function renderOpTable(){
         <button class="btn-icon" onclick="editOpEntry('${e.id}')" title="Edit">✏️</button>
         <button class="btn-icon" onclick="viewOpEntry('${e.id}')" title="View">👁</button>
         ${e.mobile?`<a href="https://wa.me/91${e.mobile}" target="_blank" class="btn-icon" title="WhatsApp">💬</a>`:''}
-        <button class="btn-icon" onclick="deleteOpEntry('${e.id}')" title="Delete" style="color:var(--red)">🗑️</button>
+        <button class="btn-icon" onclick="deleteOpEntry('${e.id}')" title="Delete" style="color:var(--red)">🗑️</button>${window.CONTEST?CONTEST.btn('op',e):''}
       </td>
     </tr>`;
   });
