@@ -933,6 +933,7 @@ const DB = {
     let idx = arr.findIndex(c=>c.id===rec.id);
     if(idx>=0) arr[idx]=rec; else arr.push(rec);
     this.setLocal(key, arr);
+    this._bulkTouch(key, rec.id, rec);
 
     if(this._isSharded(key) && typeof fdb!=='undefined'){
       return this._setClientSharded(key, rec);
@@ -1096,6 +1097,7 @@ const DB = {
   async deleteClient(key, id){
     let arr = (this.get(key)||[]).filter(c=>c.id!==id);
     this.setLocal(key, arr);
+    this._bulkTouch(key, id, null);
 
     if(this._isSharded(key) && typeof fdb!=='undefined'){
       await this._ensureMigrated(key);   // guarantee full migration before a targeted write
@@ -1137,36 +1139,44 @@ const DB = {
   // Sharded bulk merge: groups records by shard, reads only the affected
   // shards, then writes them back in ONE transaction (all reads before all
   // writes, as Firestore requires).
+  // 25-Dec-2026: import ab background me save hota hai. Save chalte waqt koi isi
+  // client ko edit / delete kare to _bulkLive se wahi NAYA record likha jata hai,
+  // import ki purani copy nahi.
+  _bulkLive: {},   // { key: [Map(id → record), ...] }
+  _bulkTouch(key, id, rec){ (this._bulkLive[key]||[]).forEach(m=>{ if(m.has(id)) m.set(id, rec); }); },
   async _setBulkSharded(key, records){
-    await this._ensureMigrated(key);   // guarantee full migration before a targeted write
-    const groups = {};
-    records.forEach(r=>{ const i=this._shardOf(key,r.id); (groups[i]=groups[i]||[]).push(r); });
-    const idxs = Object.keys(groups).map(Number);
-    this._writing[key] = (this._writing[key]||0) + 1;
+    const live = new Map(records.map(r=>[r.id,r]));
+    (this._bulkLive[key]=this._bulkLive[key]||[]).push(live);
+    this._writing[key] = (this._writing[key]||0) + 1;   // guard pehle await se PEHLE
     try{
+      await this._ensureMigrated(key);   // guarantee full migration before a targeted write
+      const groups = {};
+      records.forEach(r=>{ const i=this._shardOf(key,r.id); (groups[i]=groups[i]||[]).push(r); });
+      const idxs = Object.keys(groups).map(Number);
       await fdb.runTransaction(async (tx)=>{
         const refs = idxs.map(i=>this._shardRef(key,i));
-        const docs = [];
-        for(const ref of refs) docs.push(await tx.get(ref));   // ALL reads first
+        const docs = await Promise.all(refs.map(ref=>tx.get(ref)));   // ALL reads first — sab shard ek saath (25-Dec-2026 speed)
         idxs.forEach((i,k)=>{
           const d = docs[k];
           let latest = (d.exists && d.data() && Array.isArray(d.data().data)) ? d.data().data : [];
           const m = {}; latest.forEach(c=>{ if(c) m[c.id]=c; });
-          groups[i].forEach(r=>m[r.id]=r);
+          groups[i].forEach(r=>{ const x=live.get(r.id); if(x) m[r.id]=x; else delete m[r.id]; });
           const out = Object.values(m);
           tx.set(refs[k], {data:DB._clean(out), updated:new Date().toISOString(), shard:i, count:out.length});
           if(this._shardCache[key]) this._shardCache[key][i] = out;
         });
       });
       console.log('Bulk shard-synced:',key,records.length,'records across shards',idxs);
-    }catch(e){ console.log('Bulk sync(shard) error:',e); toast('Sync error: '+(e.message||e),'error'); }
-    finally{ this._writing[key] = Math.max(0,(this._writing[key]||1)-1); }
+      return {ok:true};
+    }catch(e){ console.log('Bulk sync(shard) error:',e); toast('Sync error: '+(e.message||e),'error'); return {ok:false, error:e.message||String(e)}; }
+    finally{ this._bulkLive[key]=this._bulkLive[key].filter(m=>m!==live); this._writing[key] = Math.max(0,(this._writing[key]||1)-1); }
   },
   // Bulk delete by ids — shard-aware, mirrors _setBulkSharded
   async deleteClientsBulk(key, ids){
     const idSet = new Set(ids);
     const arr = (this.get(key)||[]).filter(c=>!idSet.has(c.id));
     this.setLocal(key, arr);
+    ids.forEach(id=>this._bulkTouch(key, id, null));
     if(typeof fdb==='undefined') return;
 
     if(this._isSharded(key)){
@@ -1178,8 +1188,7 @@ const DB = {
       try{
         await fdb.runTransaction(async (tx)=>{
           const refs = idxs.map(i=>this._shardRef(key,i));
-          const docs = [];
-          for(const ref of refs) docs.push(await tx.get(ref));   // ALL reads first
+          const docs = await Promise.all(refs.map(ref=>tx.get(ref)));   // ALL reads first — sab shard ek saath
           idxs.forEach((i,k)=>{
             const d = docs[k];
             let latest = (d.exists && d.data() && Array.isArray(d.data().data)) ? d.data().data : [];
@@ -1213,6 +1222,7 @@ const DB = {
     records.forEach(r=>map[r.id]=r);
     let merged = Object.values(map);
     this.setLocal(key, merged);
+    records.forEach(r=>this._bulkTouch(key, r.id, r));
 
     if(this._isSharded(key) && typeof fdb!=='undefined'){
       return this._setBulkSharded(key, records);
@@ -14153,6 +14163,11 @@ var importData = { aum: null, sip: null, contact: null, activeTab: 'aum' };
 
 function openImportModal(){
   importData = { aum: null, sip: null, contact: null, activeTab: 'aum' };
+  // 25-Dec-2026: pichhli baar ki file / message saaf — wahi file dobara bhi chuni ja sake
+  document.querySelectorAll('#importModal input[type=file]').forEach(i=>{ i.value=''; });
+  ['aum-preview','sip-preview','both-preview'].forEach(id=>{ const e=document.getElementById(id); if(e) e.innerHTML=''; });
+  ['both-aum-name','both-sip-name'].forEach(id=>{ const e=document.getElementById(id); if(e) e.textContent='Click to select'; });
+  switchImportTab('aum');
   document.getElementById('importModal').classList.add('open');
 }
 
@@ -14179,13 +14194,21 @@ function readExcel(file, cb){
   const reader = new FileReader();
   reader.onload = function(e){
     try{
-      const wb = XLSX.read(e.target.result, {type:'binary', cellDates:true});
+      const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:true});
       const ws = wb.Sheets[wb.SheetNames[0]];
+      // Kuch reports me sheet ki seema 10 lakh khaali rows tak likhi hoti hai — sirf bhari hui rows padho
+      if(ws && ws['!ref']){
+        const rg = XLSX.utils.decode_range(ws['!ref']); let last = 0;
+        if(rg.e.r > 5000){
+          for(const k in ws){ if(k[0]==='!') continue; const n = +k.replace(/^[A-Z]+/,''); if(n>last) last=n; }
+          if(last && last-1 < rg.e.r){ rg.e.r = Math.max(last-1, rg.s.r); ws['!ref'] = XLSX.utils.encode_range(rg); }
+        }
+      }
       const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
       cb(null, rows);
     }catch(err){ cb(err); }
   };
-  reader.readAsBinaryString(file);
+  reader.readAsArrayBuffer(file);
 }
 
 // Parse the "AUM By Client" report.
@@ -14670,8 +14693,40 @@ async function doContactImport(){
   }
 }
 
+// ── ☁️ Import ka cloud-save background me (25-Dec-2026, Dilip) ─────────────
+// Screen turant naye data ke saath khul jati hai; upar ki patti batati hai ki
+// cloud me save ho raha hai / ho gaya / nahi hua (tab "Try again").
+let _impSaving = false;
+window.addEventListener('beforeunload', e=>{ if(_impSaving){ e.preventDefault(); e.returnValue=''; } });
+function _impPill(html, bg){
+  let d=document.getElementById('impSavePill');
+  if(!html){ if(d) d.remove(); return; }
+  if(!d){ d=document.createElement('div'); d.id='impSavePill'; document.body.appendChild(d); }
+  d.style.cssText='position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:99998;padding:10px 20px;border-radius:24px;color:#fff;font-size:.84rem;font-weight:700;box-shadow:0 6px 22px rgba(0,0,0,.28);max-width:92vw;text-align:center;background:'+bg;
+  d.innerHTML=html;
+}
+async function _impCloudSave(records, changes){
+  _impSaving = true;
+  _impPill('☁️ Saving import to cloud… you can keep working, just do not close this page','#0891b2');
+  let r;
+  try{ [r] = await Promise.all([DB.setClientsBulk('mf_clients', records), DB.addMfChangeLogBatch(changes)]); }
+  catch(e){ r={ok:false, error:e.message||String(e)}; }
+  _impSaving = false;
+  if(r && r.ok===false){
+    window._impRetry = ()=>_impCloudSave(records, changes);
+    _impPill('❌ Import NOT saved to cloud — '+escapeHtml(r.error||'please check your internet')+' &nbsp;<button onclick="_impRetry()" style="border:none;border-radius:12px;padding:4px 14px;font-weight:800;cursor:pointer">🔄 Try again</button>','#b91c1c');
+    return;
+  }
+  window._impRetry = null;
+  _impPill('✅ Import saved to cloud','#0f7a45');
+  setTimeout(()=>{ if(!_impSaving && !window._impRetry) _impPill(''); }, 5000);
+  if(getCurrentPageId()==='mf-clients') renderMfTable();
+}
+
 async function doImport(){
+  if(_impSaving){ toast('The last import is still saving — please wait a few seconds','error'); return; }
   if(importData.activeTab==='contact'){ await doContactImport(); return; }
+  if(typeof fdb==='undefined'){ toast('⚠️ Not connected to the cloud — import stopped. Please refresh the page and try again','error'); return; }
   const tab = importData.activeTab;
   const existing = DB.get('mf_clients')||[];
   // Naam ko normalize karo: uppercase + extra spaces hatao. Isse same aadmi ki
@@ -15010,10 +15065,10 @@ async function doImport(){
   
   // newClients contains only touched/new records; setClientsBulk merges
   // them into the existing local array and writes only these docs to Firestore.
-  await DB.setClientsBulk('mf_clients', newClients);
   // One single transaction for every Invested Amount change detected this
   // import (see addMfChangeLogBatch) — not N separate ones racing each other.
-  await DB.addMfChangeLogBatch(mfChangeLogBatch);
+  // Dono ek saath, background me: local data turant badal jata hai.
+  _impCloudSave(newClients, mfChangeLogBatch);
   closeModal('importModal');
   let _imsg = `✅ Import done! ${updated} updated + ${added} new clients`;
   if(importData.sip){
