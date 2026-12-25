@@ -14190,11 +14190,19 @@ function checkImportReady(){
   else btn.disabled=true;
 }
 
-function readExcel(file, cb){
+function readExcel(file, cb, wbReady){   // wbReady = pehle se padhi hui workbook (dobara na padhni pade)
+  if(wbReady){ try{ const rows=_xlRows(wbReady); cb(null, rows); }catch(err){ cb(err); } return; }
   const reader = new FileReader();
   reader.onload = function(e){
     try{
       const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:true});
+      const rows = _xlRows(wb);
+      cb(null, rows);
+    }catch(err){ cb(err); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+function _xlRows(wb){
       const ws = wb.Sheets[wb.SheetNames[0]];
       // Kuch reports me sheet ki seema 10 lakh khaali rows tak likhi hoti hai — sirf bhari hui rows padho
       if(ws && ws['!ref']){
@@ -14204,11 +14212,7 @@ function readExcel(file, cb){
           if(last && last-1 < rg.e.r){ rg.e.r = Math.max(last-1, rg.s.r); ws['!ref'] = XLSX.utils.encode_range(rg); }
         }
       }
-      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
-      cb(null, rows);
-    }catch(err){ cb(err); }
-  };
-  reader.readAsArrayBuffer(file);
+      return XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
 }
 
 // Parse the "AUM By Client" report.
@@ -14705,22 +14709,23 @@ function _impPill(html, bg){
   d.style.cssText='position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:99998;padding:10px 20px;border-radius:24px;color:#fff;font-size:.84rem;font-weight:700;box-shadow:0 6px 22px rgba(0,0,0,.28);max-width:92vw;text-align:center;background:'+bg;
   d.innerHTML=html;
 }
-async function _impCloudSave(records, changes){
+async function _impCloudSave(key, records, changes){
   _impSaving = true;
   _impPill('☁️ Saving import to cloud… you can keep working, just do not close this page','#0891b2');
   let r;
-  try{ [r] = await Promise.all([DB.setClientsBulk('mf_clients', records), DB.addMfChangeLogBatch(changes)]); }
+  try{ [r] = await Promise.all([DB.setClientsBulk(key, records), changes ? DB.addMfChangeLogBatch(changes) : null]); }
   catch(e){ r={ok:false, error:e.message||String(e)}; }
   _impSaving = false;
   if(r && r.ok===false){
-    window._impRetry = ()=>_impCloudSave(records, changes);
+    window._impRetry = ()=>_impCloudSave(key, records, changes);
     _impPill('❌ Import NOT saved to cloud — '+escapeHtml(r.error||'please check your internet')+' &nbsp;<button onclick="_impRetry()" style="border:none;border-radius:12px;padding:4px 14px;font-weight:800;cursor:pointer">🔄 Try again</button>','#b91c1c');
     return;
   }
   window._impRetry = null;
   _impPill('✅ Import saved to cloud','#0f7a45');
   setTimeout(()=>{ if(!_impSaving && !window._impRetry) _impPill(''); }, 5000);
-  if(getCurrentPageId()==='mf-clients') renderMfTable();
+  if(key==='mf_clients' && getCurrentPageId()==='mf-clients') renderMfTable();
+  if(key==='eq_clients' && getCurrentPageId()==='eq-clients') renderEqTable();
 }
 
 async function doImport(){
@@ -15068,7 +15073,7 @@ async function doImport(){
   // One single transaction for every Invested Amount change detected this
   // import (see addMfChangeLogBatch) — not N separate ones racing each other.
   // Dono ek saath, background me: local data turant badal jata hai.
-  _impCloudSave(newClients, mfChangeLogBatch);
+  _impCloudSave('mf_clients', newClients, mfChangeLogBatch);
   closeModal('importModal');
   let _imsg = `✅ Import done! ${updated} updated + ${added} new clients`;
   if(importData.sip){
@@ -15828,11 +15833,15 @@ function handleEqFileEntry(input){
   if(!file) return;
   const reader = new FileReader();
   reader.onload = function(e){
+    let wb = null;
     try{
-      const wb = XLSX.read(e.target.result, {type:'binary'});
+      wb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:true});
       let isSquareoff = false;
       for(const sn of wb.SheetNames){
-        const arr = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, defval:''});
+        // 25-Dec-2026 SPEED: pehchaan ke liye sirf pehli row padho, poori sheet nahi
+        const ws0 = wb.Sheets[sn]; if(!ws0 || !ws0['!ref']) continue;
+        const rg0 = XLSX.utils.decode_range(ws0['!ref']); rg0.e.r = rg0.s.r;
+        const arr = XLSX.utils.sheet_to_json(ws0, {header:1, defval:'', range:rg0});
         if(!arr.length) continue;
         const hdrRow = (arr[0]||[]).map(h=>String(h).toLowerCase().replace(/[^a-z0-9]/g,''));
         const hasCode = hdrRow.includes('code');
@@ -15850,12 +15859,12 @@ function handleEqFileEntry(input){
         return;
       }
     }catch(err){ /* detection failed silently — fall through to normal import */ }
-    handleEqFile(input);
+    handleEqFile(input, wb);
   };
-  reader.readAsBinaryString(file);
+  reader.readAsArrayBuffer(file);
 }
 
-function handleEqFile(input){
+function handleEqFile(input, wbReady){
   const file = input.files[0];
   if(!file) return;
   readExcel(file, function(err, rows){
@@ -15957,11 +15966,13 @@ function handleEqFile(input){
            🗓️ Account Opening Date found — will be updated for ${data.filter(r=>r.ac_open_date).length} client(s).</div>`
         : '');
     document.getElementById('eqImportBtnGo').disabled = data.length===0;
-  });
+  }, wbReady);
 }
 
 async function doEqImport(){
   if(!eqImportData || !eqImportData.length) return;
+  if(_impSaving){ toast('The last import is still saving — please wait a few seconds','error'); return; }
+  if(typeof fdb==='undefined'){ toast('⚠️ Not connected to the cloud — import stopped. Please refresh the page and try again','error'); return; }
   const existing = DB.get('eq_clients')||[];
   const byCode = {}, byName = {};
   existing.forEach(c=>{
@@ -16053,7 +16064,7 @@ async function doEqImport(){
     }
   });
 
-  await DB.setClientsBulk('eq_clients', touched);
+  _impCloudSave('eq_clients', touched, null);   // screen turant, cloud-save background me (upar ki patti)
   closeModal('eqImportModal');
   let msg = `✅ Import done! ${updated} updated, ${added} new added`;
   if(statusFixes.length) msg += `, ${statusFixes.length} status corrected`;
