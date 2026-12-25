@@ -14228,6 +14228,26 @@ function _xlRows(wb){
 // Client IDs were written into the PAN field (that's where junk PANs like
 // "2537656" came from) and AUM silently read Div. ReInv instead. Never trust
 // positions in this file again — read the header row.
+// 25-Dec-2026: kai scheme wale client ka POORE portfolio ka Abs. Return / Avg. Days / XIRR.
+// File har scheme ka alag XIRR deti hai, total ka nahi. Har scheme ke Invested, Value aur XIRR se
+// uska asli samay nikalta hai (kitne saal me itna badha) — phir ek hi rate dhoondhte hain jis par
+// saari schemes milkar aaj ki total value dein. Broker report se ~0.02% ke andar milta hai.
+function aumPortfolioReturns(list){
+  const R=list.filter(r=>r.inv_amt>0), sum=f=>R.reduce((s,r)=>s+f(r),0), inv=sum(r=>r.inv_amt);
+  if(!inv) return null;
+  const val=r=>r.aum+(r.div_paid||0);
+  const out={abs_rtn:Math.round(list.reduce((s,r)=>s+r.gain_loss,0)/inv*10000)/100, avg_days:Math.round(sum(r=>r.inv_amt*r.avg_days)/inv), xirr:null};
+  const flows=R.map(r=>{ const v=val(r), g=v-r.inv_amt;
+    const t = v>0 && Math.abs(r.xirr)>0.5 && r.xirr>-99 && g*r.xirr>0 ? Math.log(v/r.inv_amt)/Math.log(1+r.xirr/100) : (r.avg_days||0)/365;
+    return [r.inv_amt,t]; });
+  const total=sum(val); if(!(total>0) || !flows.some(f=>f[1]>0)) return out;
+  let lo=-0.99, hi=20;
+  const fv=x=>flows.reduce((s,f)=>s+f[0]*Math.pow(1+x,f[1]),0);
+  if(fv(lo)>total || fv(hi)<total) return out;
+  for(let i=0;i<100;i++){ const m=(lo+hi)/2; if(fv(m)>total) hi=m; else lo=m; }
+  out.xirr=Math.round(lo*10000)/100;
+  return out;
+}
 function parseAumExcel(rows){
   const wanted = {
     name:    ['clientname','name','investorname','clientnames'],
@@ -14324,13 +14344,14 @@ function parseAumExcel(rows){
     const isFirst = !seenKeys.has(key);
     if(isFirst){
       seenKeys.add(key);
-      grouped[key] = {...r, aum_schemes:[], _maxSchemeAum: r.aum};
+      grouped[key] = {...r, aum_schemes:[], _rows:[r]};
       order.push(key);
     } else {
       const g = grouped[key];
-      // Second+ row for this client — accumulate totals, keep the first row's
-      // "current snapshot" fields (avg_days/abs_rtn/xirr are ratios, not
-      // additive — represented by whichever holding is largest, updated below).
+      // Second+ row for this client — accumulate totals. Ratios (avg_days/abs_rtn/xirr)
+      // jode nahi jaate — neeche aumPortfolioReturns() poore portfolio ka nikalta hai.
+      // (Pehle sabse badi scheme ka hi XIRR poore client ka dikhta tha.)
+      g._rows.push(r);
       g.inv_amt   += r.inv_amt;
       g.aum       += r.aum;
       g.div_paid  += r.div_paid;
@@ -14338,14 +14359,17 @@ function parseAumExcel(rows){
       g.gain_loss += r.gain_loss;
       if(!g.pan && r.pan) g.pan = r.pan;
       if(!g.rm && r.rm) g.rm = r.rm;
-      if(r.aum > g._maxSchemeAum){
-        g.avg_days = r.avg_days; g.abs_rtn = r.abs_rtn; g.xirr = r.xirr;
-        g._maxSchemeAum = r.aum;
-      }
     }
     if(r.scheme) grouped[key].aum_schemes.push({scheme:r.scheme, folio:r.folio, aum:r.aum});
   });
-  const out = order.map(k=>{ const g=grouped[k]; delete g._maxSchemeAum; return g; });
+  const out = order.map(k=>{
+    const g=grouped[k];
+    if(g._rows.length>1){
+      const p=aumPortfolioReturns(g._rows)||{abs_rtn:0, avg_days:0, xirr:null};
+      g.abs_rtn=p.abs_rtn; g.avg_days=p.avg_days; g.xirr=p.xirr; g.multi=1;
+    }
+    delete g._rows; return g;
+  });
 
   out._badPan = out.length - out.filter(r=>r.pan).length;
   // If the file never had a PAN column at all (as opposed to individual
@@ -14831,7 +14855,7 @@ async function doImport(){
   const _aumDetail = row => ({
     inv: row.inv_amt||0, dp: row.div_paid||0, dr: row.div_reinv||0,
     ad: row.avg_days||0, gl: row.gain_loss||0, ar: row.abs_rtn||0,
-    xirr: row.xirr||0, on: today()
+    xirr: row.multi ? row.xirr : (row.xirr||0), on: today(), ...(row.multi?{m:1}:{})   // m = poore portfolio ka hisaab
   });
 
   let updated = 0, added = 0;
@@ -15654,15 +15678,18 @@ function openMfAum(id){
     body.innerHTML = hdr + `${row('AUM', c.aum?'<b>₹'+fmtNum(c.aum)+'</b>':'—')}
       <div style="margin-top:12px;color:var(--gray);font-size:.84rem">For more detail (Invested, Gain/Loss, XIRR), upload the AUM By Client report via MF → Import Excel.</div>` + schemeHtml;
   } else {
+    // 25-Dec-2026 se pehle ka saved data: kai scheme par XIRR / Avg. Days sirf sabse badi scheme ka tha — galat number mat dikhao
+    const oldMulti = !d.m && schemes.length>1;
+    const absR = oldMulti ? (d.inv ? d.gl/d.inv*100 : null) : d.ar;
     body.innerHTML = hdr +
       row('Invested', d.inv?'₹'+fmtNum(d.inv):'—') +
       row('Current AUM', c.aum?'<b>₹'+fmtNum(c.aum)+'</b>':'—') +
       row('Gain / Loss', signed(d.gl)) +
-      row('Abs. Return', signed(d.ar, true)) +
-      row('XIRR', signed(d.xirr, true)) +
+      row('Abs. Return', signed(absR, true)) +
+      row(d.m?'XIRR (approx.)':'XIRR', oldMulti ? '<small style="color:var(--gray)">Upload the AUM file again to see it</small>' : signed(d.xirr, true)) +
       (d.dp ? row('Dividend Paid', '₹'+fmtNum(d.dp)) : '') +
       (d.dr ? row('Dividend Re-Inv', '₹'+fmtNum(d.dr)) : '') +
-      (d.ad ? row('Avg. Days', fmtNum(d.ad)) : '') +
+      (d.ad && !oldMulti ? row('Avg. Days', Math.round(d.ad).toLocaleString('en-IN')) : '') +
       `<div style="margin-top:10px;font-size:.72rem;color:#999">As per last uploaded AUM By Client report${d.on?' • '+fmtDate(d.on):''}</div>` +
       schemeHtml;
   }
