@@ -14095,6 +14095,54 @@ function sipCntCell(c){
     style="cursor:pointer;background:var(--teal,#0d9488);color:#fff;border-radius:6px;padding:1px 8px;font-weight:700;font-size:.78rem;display:inline-block">${n}</span>`;
 }
 
+// 🎨 Portfolio Details + SIP Details popup ka rangeen design (25-Dec-2026, Dilip)
+const PF_COLORS=['#2563eb','#059669','#d97706','#7c3aed','#db2777','#0891b2','#dc2626','#4f46e5','#65a30d','#c026d3','#0d9488','#ea580c'];
+function pfStyle(){
+  if(document.getElementById('pfStyle')) return;
+  const st=document.createElement('style'); st.id='pfStyle';
+  st.textContent=`
+  #mfAumModal .modal{width:640px!important}
+  #sipDetailModal .modal{width:720px}
+  #mfAumModalBody,#sipDetailBody{background:linear-gradient(180deg,#f1f5ff,#f8fafc 260px);padding-top:16px;padding-bottom:18px}
+  .pf-hero{position:relative;overflow:hidden;border-radius:18px;padding:18px 20px;color:#fff;background:linear-gradient(120deg,#1e1b4b 0%,#4338ca 48%,#0891b2 100%);box-shadow:0 10px 24px rgba(49,46,129,.28)}
+  .pf-hero:before,.pf-hero:after{content:'';position:absolute;border-radius:50%;background:rgba(255,255,255,.09)}
+  .pf-hero:before{width:170px;height:170px;right:-50px;top:-70px}.pf-hero:after{width:110px;height:110px;right:70px;bottom:-70px}
+  .pf-hero>*{position:relative;z-index:1}
+  .pf-name{font-size:1.12rem;font-weight:800;line-height:1.25}
+  .pf-sub{font-size:.74rem;color:#dbeafe;margin-top:3px}
+  .pf-lbl{font-size:.72rem;font-weight:700;color:#dbeafe;margin-top:14px}
+  .pf-big{font-size:2rem;font-weight:900;line-height:1.15}
+  .pf-split{display:flex;height:10px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.2);margin-top:12px}
+  .pf-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.72rem;font-weight:600;margin-top:7px}
+  .pf-key i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+  .pf-tiles{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+  .pf-tile{border-radius:14px;padding:11px 13px;border:1px solid;min-width:0;flex:1 1 165px}
+  .pf-tile .l{font-size:.71rem;font-weight:700}.pf-tile .v{font-size:1.16rem;font-weight:900;margin-top:3px;line-height:1.25}
+  .pf-tile .v small{font-size:.72rem;font-weight:600;line-height:1.3;display:block}
+  .pf-note{margin-top:9px;font-size:.72rem;color:#64748b}
+  .pf-h{display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px;font-weight:800;font-size:.94rem;color:#1e1b4b}
+  .pf-h span{background:#4338ca;color:#fff;border-radius:20px;padding:2px 12px;font-size:.74rem}
+  .pf-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #e2e8f0;border-left:5px solid var(--c);border-radius:13px;padding:10px 13px;margin-bottom:8px;box-shadow:0 2px 6px rgba(15,23,42,.05)}
+  .pf-item:hover{box-shadow:0 5px 14px rgba(15,23,42,.13)}
+  .pf-av{flex:none;width:38px;height:38px;border-radius:11px;background:var(--c);color:#fff;font-weight:800;font-size:.78rem;display:flex;align-items:center;justify-content:center}
+  .pf-mid{flex:1;min-width:0}
+  .pf-fund{font-size:.82rem;font-weight:700;color:#0f172a;line-height:1.3;overflow-wrap:anywhere}
+  .pf-meta{font-size:.7rem;color:#64748b;margin-top:2px;overflow-wrap:anywhere}
+  .pf-bar{height:6px;border-radius:4px;background:#e9eef6;margin-top:7px;overflow:hidden}.pf-bar b{display:block;height:100%;border-radius:4px;background:var(--c)}
+  .pf-amt{flex:none;text-align:right;font-weight:900;font-size:.98rem;color:var(--c);white-space:nowrap}
+  .pf-amt small{display:block;font-size:.7rem;font-weight:700;color:#64748b}
+  .pf-cal{flex:none;width:46px;border-radius:10px;overflow:hidden;text-align:center;border:1px solid var(--c);background:#fff}
+  .pf-cal b{display:block;background:var(--c);color:#fff;font-size:.58rem;padding:2px 0}.pf-cal span{display:block;font-size:1.02rem;font-weight:900;color:#0f172a;padding:2px 0 3px}
+  .pf-total{display:flex;justify-content:space-between;align-items:center;border-radius:14px;padding:12px 16px;margin-top:10px;color:#fff;font-weight:900;font-size:1.02rem;background:linear-gradient(90deg,#065f46,#0f766e)}
+  @media(max-width:768px){#mfAumModal .modal,#sipDetailModal .modal{width:100%!important}.pf-big{font-size:1.65rem}.pf-item{gap:9px;padding:9px 10px}.pf-tile{flex-basis:125px}}`;
+  document.head.appendChild(st);
+}
+// ek hi fund house = ek hi rang (jis kram me aaye)
+function pfColorer(){ const m={}; let n=0; return s=>{ const k=String(s||'').trim().split(/\s+/)[0].toUpperCase(); if(!m[k]) m[k]=PF_COLORS[n++%PF_COLORS.length]; return m[k]; }; }
+const pfAv = s => `<div class="pf-av">${escapeHtml(String(s||'—').trim().slice(0,2).toUpperCase())}</div>`;
+const PF_TONE={blue:['#eff6ff','#bfdbfe','#1d4ed8'],green:['#ecfdf5','#a7f3d0','#047857'],red:['#fef2f2','#fecaca','#b91c1c'],violet:['#f5f3ff','#ddd6fe','#6d28d9'],amber:['#fffbeb','#fde68a','#b45309'],cyan:['#ecfeff','#a5f3fc','#0e7490'],pink:['#fdf2f8','#fbcfe8','#be185d']};
+const pfTile=(tone,icon,label,val)=>{ const [bg,bd,c]=PF_TONE[tone]; return `<div class="pf-tile" style="background:${bg};border-color:${bd};color:${c}"><div class="l">${icon} ${label}</div><div class="v">${val}</div></div>`; };
+
 function showSipDetails(id){
   const list = DB.get('mf_clients')||[];
   const c = list.find(x=>x.id===id);
@@ -14102,25 +14150,23 @@ function showSipDetails(id){
   const d = Array.isArray(c.sip_details)?c.sip_details:[];
   if(!d.length){ toast('SIP details are not available — please import the Running SIP Report','error'); return; }
   const total = d.reduce((s,x)=>s+(parseFloat(x.amount)||0),0);
-  document.getElementById('sipDetailTitle').innerHTML = `SIP Details — ${c.name} <span style="font-weight:500;opacity:.7">(${d.length} SIP${d.length>1?'s':''})</span>`;
-  let h = `<div style="overflow:auto"><table class="tbl" style="width:100%;font-size:.85rem">
-    <thead><tr>
-      <th style="text-align:left">Scheme</th>
-      <th style="text-align:right;white-space:nowrap">SIP Amount</th>
-      <th style="text-align:center;white-space:nowrap">SIP Date</th>
-    </tr></thead><tbody>`;
+  pfStyle();
+  document.getElementById('sipDetailTitle').textContent = '🔁 SIP Details';
+  const col=pfColorer(), days=[...new Set(d.map(x=>parseInt(x.day,10)).filter(n=>n>0))].sort((a,b)=>a-b);
+  let h = `<div class="pf-hero" style="background:linear-gradient(120deg,#064e3b 0%,#0f766e 45%,#2563eb 100%)">
+      <div class="pf-name">${escapeHtml(c.name||'')}</div>
+      <div class="pf-lbl">Total SIP amount</div><div class="pf-big">₹${fmtNum(total)}</div>
+    </div>
+    <div class="pf-tiles">${pfTile('violet','📋','Running SIPs',d.length)}${pfTile('blue','📊','Average SIP','₹'+fmtNum(total/d.length))}${days.length?pfTile('amber','📅','SIP dates',days.join(', ')):''}</div>
+    <div class="pf-h">Scheme-wise SIPs <span>${d.length}</span></div>`;
   d.forEach(x=>{
-    h += `<tr>
-      <td style="text-align:left">${x.scheme||'—'}${(x.folio||x.freq||x.trxn)?`<div style="font-size:.7rem;opacity:.6">${[x.folio?'Folio: '+x.folio:'', x.freq||'', x.trxn?'Trxn: '+x.trxn:''].filter(Boolean).join(' · ')}</div>`:''}</td>
-      <td style="text-align:right;font-weight:700;color:var(--teal,#0d9488);white-space:nowrap">₹${fmtNum(x.amount||0)}</td>
-      <td style="text-align:center;white-space:nowrap">${x.day||'—'}</td>
-    </tr>`;
+    const meta=[x.folio?'Folio: '+x.folio:'', x.freq||'', x.trxn?'Trxn: '+x.trxn:''].filter(Boolean).join(' · ');
+    h += `<div class="pf-item" style="--c:${col(x.scheme)}">${pfAv(x.scheme)}
+      <div class="pf-mid"><div class="pf-fund">${escapeHtml(x.scheme||'—')}</div>${meta?`<div class="pf-meta">${escapeHtml(meta)}</div>`:''}</div>
+      <div class="pf-amt">₹${fmtNum(x.amount||0)}</div>
+      <div class="pf-cal" title="SIP date"><b>DATE</b><span>${escapeHtml(String(x.day||'—'))}</span></div></div>`;
   });
-  h += `</tbody><tfoot><tr style="font-weight:800;border-top:2px solid var(--teal,#0d9488)">
-      <td style="text-align:left">TOTAL (${d.length})</td>
-      <td style="text-align:right;white-space:nowrap">₹${fmtNum(total)}</td>
-      <td></td>
-    </tr></tfoot></table></div>`;
+  h += `<div class="pf-total"><span>TOTAL (${d.length})</span><span>₹${fmtNum(total)}</span></div>`;
   document.getElementById('sipDetailBody').innerHTML = h;
   document.getElementById('sipDetailModal').classList.add('open');
 }
@@ -15635,65 +15681,53 @@ function openMfAum(id){
   const c = (DB.get('mf_clients')||[]).find(x=>x.id===id);
   const body = document.getElementById('mfAumModalBody');
   if(!c){ return; }
+  pfStyle();
   const d = c.aum_detail;
-  const row = (label,val) => `<div style="display:flex;justify-content:space-between;padding:11px 4px;border-bottom:1px solid #eef1f6">
-    <span style="color:var(--gray);font-size:.86rem">${label}</span><span style="font-size:.95rem">${val}</span></div>`;
-  const signed = (n,pct) => {
-    if(n===null || n===undefined || n==='') return '—';
-    const pos = Number(n) >= 0;
-    const col = pos ? 'var(--green,#16a34a)' : 'var(--red,#dc2626)';
-    const txt = pct ? Math.abs(Number(n)).toFixed(2)+'%' : '₹'+fmtNum(Math.abs(Number(n)));
-    return `<b style="color:${col}">${pos?'+':'−'}${txt}</b>`;
-  };
-  const hdr = `<div style="font-weight:700;font-size:1.05rem;margin-bottom:4px">${escapeHtml(c.name||'')}</div>
-    <div style="color:var(--gray);font-size:.78rem;margin-bottom:10px">PAN: ${escapeHtml(c.pan||'—')}${c.client_id?' • Client ID: '+escapeHtml(String(c.client_id)):''}</div>`;
-  // ── Fund-wise (scheme-wise) AUM breakup ──
-  // Populated during AUM import whenever the source report had a per-scheme
-  // row (see aum_schemes in the import routine). Shown here as its own table
-  // so RMs can see exactly which funds make up a client's total AUM, same as
-  // the scheme-wise SIP breakup shown in showSipDetails().
+  const has = n => !(n===null || n===undefined || n==='');
+  const signed = (n,pct) => !has(n) ? '—' : (Number(n)>=0?'+':'−')+(pct ? Math.abs(Number(n)).toFixed(2)+'%' : '₹'+fmtNum(Math.abs(Number(n))));
+  const tone = (n,good) => has(n) && Number(n)<0 ? 'red' : good;
+  // ── Fund-wise (scheme-wise) AUM breakup ── AUM import me har scheme ki row se bharta hai (aum_schemes)
   const schemes = Array.isArray(c.aum_schemes) ? c.aum_schemes.filter(x=>x && x.scheme) : [];
   let schemeHtml = '';
   if(schemes.length){
-    const sorted = schemes.slice().sort((a,b)=>(parseFloat(b.aum)||0)-(parseFloat(a.aum)||0));
-    const totalScheme = sorted.reduce((s,x)=>s+(parseFloat(x.aum)||0),0);
-    schemeHtml = `<div style="margin-top:14px;font-weight:700;font-size:.88rem">Fund-wise Breakup (${sorted.length})</div>
-      <div style="overflow:auto;margin-top:4px"><table class="tbl" style="width:100%;font-size:.85rem">
-        <thead><tr>
-          <th style="text-align:left">Scheme</th>
-          <th style="text-align:right;white-space:nowrap">AUM</th>
-        </tr></thead><tbody>`;
-    sorted.forEach(x=>{
-      schemeHtml += `<tr>
-        <td style="text-align:left">${escapeHtml(x.scheme||'—')}${x.folio?`<div style="font-size:.7rem;opacity:.6">Folio: ${escapeHtml(String(x.folio))}</div>`:''}</td>
-        <td style="text-align:right;font-weight:700;white-space:nowrap">₹${fmtNum(x.aum||0)}</td>
-      </tr>`;
-    });
-    schemeHtml += `</tbody><tfoot><tr style="font-weight:800;border-top:2px solid var(--teal,#0d9488)">
-        <td style="text-align:left">TOTAL (${sorted.length})</td>
-        <td style="text-align:right;white-space:nowrap">₹${fmtNum(totalScheme)}</td>
-      </tr></tfoot></table></div>`;
+    const amt = x => parseFloat(x.aum)||0, col = pfColorer();
+    const sorted = schemes.slice().sort((a,b)=>amt(b)-amt(a));
+    const totalScheme = sorted.reduce((s,x)=>s+amt(x),0), top = amt(sorted[0])||1;
+    schemeHtml = `<div class="pf-h">Fund-wise Breakup <span>${sorted.length}</span></div>` + sorted.map(x=>`
+      <div class="pf-item" style="--c:${col(x.scheme)}">${pfAv(x.scheme)}
+        <div class="pf-mid"><div class="pf-fund">${escapeHtml(x.scheme)}</div>${x.folio?`<div class="pf-meta">Folio: ${escapeHtml(String(x.folio))}</div>`:''}
+          <div class="pf-bar"><b style="width:${Math.max(0,Math.min(100,amt(x)/top*100)).toFixed(1)}%"></b></div></div>
+        <div class="pf-amt">₹${fmtNum(amt(x))}<small>${totalScheme>0?(amt(x)/totalScheme*100).toFixed(1)+'%':''}</small></div></div>`).join('') +
+      `<div class="pf-total"><span>TOTAL (${sorted.length})</span><span>₹${fmtNum(totalScheme)}</span></div>`;
   }
+  // Invested + Gain (ya Loss) ki patti
+  let split = '';
+  if(d && d.inv>0 && has(d.gl)){
+    const up = d.gl>=0, base = up ? d.inv+d.gl : d.inv, g = Math.min(100, Math.abs(d.gl)/base*100);
+    split = `<div class="pf-split"><div style="width:${100-g}%;background:#93c5fd"></div><div style="width:${g}%;background:${up?'#4ade80':'#f87171'}"></div></div>
+      <div class="pf-key"><span><i style="background:#93c5fd"></i>${up?'Invested':'Remaining value'}</span><span><i style="background:${up?'#4ade80':'#f87171'}"></i>${up?'Gain':'Loss'}</span></div>`;
+  }
+  const hero = `<div class="pf-hero"><div class="pf-name">${escapeHtml(c.name||'')}</div>
+    <div class="pf-sub">PAN: ${escapeHtml(c.pan||'—')}${c.client_id?' • Client ID: '+escapeHtml(String(c.client_id)):''}</div>
+    <div class="pf-lbl">Current AUM</div><div class="pf-big">${c.aum?'₹'+fmtNum(c.aum):'—'}</div>${split}</div>`;
   if(!d){
-    body.innerHTML = hdr + `${row('AUM', c.aum?'<b>₹'+fmtNum(c.aum)+'</b>':'—')}
-      <div style="margin-top:12px;color:var(--gray);font-size:.84rem">For more detail (Invested, Gain/Loss, XIRR), upload the AUM By Client report via MF → Import Excel.</div>` + schemeHtml;
+    body.innerHTML = hero + `<div class="pf-note">For more detail (Invested, Gain/Loss, XIRR), upload the AUM By Client report via MF → Import Excel.</div>` + schemeHtml;
   } else {
     // 25-Dec-2026 se pehle ka saved data: kai scheme par XIRR / Avg. Days sirf sabse badi scheme ka tha — galat number mat dikhao
     const oldMulti = !d.m && schemes.length>1;
     const absR = oldMulti ? (d.inv ? d.gl/d.inv*100 : null) : d.ar;
-    body.innerHTML = hdr +
-      row('Invested', d.inv?'₹'+fmtNum(d.inv):'—') +
-      row('Current AUM', c.aum?'<b>₹'+fmtNum(c.aum)+'</b>':'—') +
-      row('Gain / Loss', signed(d.gl)) +
-      row('Abs. Return', signed(absR, true)) +
-      row(d.m?'XIRR (approx.)':'XIRR', oldMulti ? '<small style="color:var(--gray)">Upload the AUM file again to see it</small>' : signed(d.xirr, true)) +
-      (d.dp ? row('Dividend Paid', '₹'+fmtNum(d.dp)) : '') +
-      (d.dr ? row('Dividend Re-Inv', '₹'+fmtNum(d.dr)) : '') +
-      (d.ad && !oldMulti ? row('Avg. Days', Math.round(d.ad).toLocaleString('en-IN')) : '') +
-      `<div style="margin-top:10px;font-size:.72rem;color:#999">As per last uploaded AUM By Client report${d.on?' • '+fmtDate(d.on):''}</div>` +
-      schemeHtml;
+    body.innerHTML = hero + '<div class="pf-tiles">' +
+      pfTile('blue','💼','Invested', d.inv?'₹'+fmtNum(d.inv):'—') +
+      pfTile(tone(d.gl,'green'), d.gl<0?'📉':'📈', 'Gain / Loss', signed(d.gl)) +
+      pfTile(tone(absR,'violet'),'🎯','Abs. Return', signed(absR,true)) +
+      pfTile(oldMulti?'amber':tone(d.xirr,'amber'),'⚡', d.m?'XIRR (approx.)':'XIRR', oldMulti ? '<small>Upload the AUM file again to see it</small>' : signed(d.xirr,true)) +
+      (d.ad && !oldMulti ? pfTile('cyan','⏳','Avg. Days', Math.round(d.ad).toLocaleString('en-IN')) : '') +
+      (d.dp ? pfTile('pink','💵','Dividend Paid','₹'+fmtNum(d.dp)) : '') +
+      (d.dr ? pfTile('pink','🔄','Dividend Re-Inv','₹'+fmtNum(d.dr)) : '') + '</div>' +
+      `<div class="pf-note">As per last uploaded AUM By Client report${d.on?' • '+fmtDate(d.on):''}</div>` + schemeHtml;
   }
   document.getElementById('mfAumModal').classList.add('open');
+  body.parentElement.scrollTop = 0;
 }
 
 function openEqRisk(code, name){
