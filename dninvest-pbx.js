@@ -578,21 +578,48 @@ window.PBX = (function(){
   //   crm_data/logarch_<key>_<YYYY-MM>_p1..pN + logarch_<key>_index
   const ARCH_LIMIT = 780000;
   const jsonBytes = v => { try{ return new TextEncoder().encode(JSON.stringify(v)).length; }catch(e){ return JSON.stringify(v).length*2; } };
+  // 25-Dec-2026 SPEED: file chunte hi (preview dekhte samay) mahine ka saved data le aao, taaki
+  // Import dabane par dobara download na ho. Har save index doc ka 'updated' badalta hai —
+  // wahi na mile (kisi ne beech me save kiya) to server se taaza padha jaata hai.
+  const rawArch={}, rawFlight={};         // 'key|month' → {ver, parts:[json]}
+  function prefetchArch(key, month){
+    const ck=key+'|'+month;
+    if(!rawFlight[ck]) rawFlight[ck]=(async()=>{
+      try{
+        await window.waitForFdb(8000);
+        const col=fdb.collection('crm_data'), x=await col.doc('logarch_'+key+'_index').get(), v=x.exists?(x.data()||{}):{};
+        if(rawArch[ck] && rawArch[ck].ver===v.updated) return rawArch[ck];
+        const n=(((v.data||{}).months||{})[month]||{}).parts||0;
+        const ds=await Promise.all(Array.from({length:n},(_,i)=>col.doc('logarch_'+key+'_'+month+'_p'+(i+1)).get()));
+        const parts=ds.map(d=>{ const a=d.exists && d.data() && d.data().data; return Array.isArray(a)?JSON.stringify(a):null; });
+        return rawArch[ck]={ver:v.updated, parts};
+      }catch(e){ console.log('pbx prefetch err',e); return null; }
+      finally{ delete rawFlight[ck]; }
+    })();
+    return rawFlight[ck];
+  }
   async function rewriteArchMonth(key, month, transform){
+    const ck=key+'|'+month;
+    if(rawFlight[ck]) await rawFlight[ck];
     await window.waitForFdb(8000);
     if(!window.fdb) throw new Error('Could not connect to the server — please check the internet');
     const idxRef=fdb.collection('crm_data').doc('logarch_'+key+'_index');
     const partRef=p=>fdb.collection('crm_data').doc('logarch_'+key+'_'+month+'_p'+p);
-    let res={before:0, after:0, written:false}, saved=null;
+    let res={before:0, after:0, written:false}, saved=null, raw=null;
     await fdb.runTransaction(async tx=>{
-      saved=null;
+      saved=null; raw=null;
       const idxDoc=await tx.get(idxRef);
       const idx=(idxDoc.exists && idxDoc.data() && idxDoc.data().data) ? idxDoc.data().data : {};
       const months={...(idx.months||{})};
       const parts=(months[month]||{}).parts||0;
       const all=[];
-      const docs=await Promise.all(Array.from({length:parts},(_,i)=>tx.get(partRef(i+1))));   // saath-saath
-      const oldJson=docs.map(d=>{ const a=d.exists && d.data() && d.data().data; if(!Array.isArray(a)) return null; const js=JSON.stringify(a); a.forEach(x=>all.push(x)); return js; });
+      const pre=rawArch[ck], ver=idxDoc.exists ? (idxDoc.data()||{}).updated : undefined;
+      let oldJson;
+      if(pre && ver && pre.ver===ver && pre.parts.length===parts){ oldJson=pre.parts; oldJson.forEach(js=>{ if(js) JSON.parse(js).forEach(x=>all.push(x)); }); }
+      else{
+        const docs=await Promise.all(Array.from({length:parts},(_,i)=>tx.get(partRef(i+1))));   // saath-saath
+        oldJson=docs.map(d=>{ const a=d.exists && d.data() && d.data().data; if(!Array.isArray(a)) return null; const js=JSON.stringify(a); a.forEach(x=>all.push(x)); return js; });
+      }
       const list=transform(all);
       res={before:all.length, after:list.length, written:false};
       if(list===null || list.skip) return;                       // kuch badalna nahi
@@ -600,15 +627,17 @@ window.PBX = (function(){
       list.forEach(e=>{ const sz=jsonBytes(e)+1; if(arr.length && size+sz>ARCH_LIMIT){ packs.push(arr); arr=[]; size=2; } arr.push(e); size+=sz; });
       packs.push(arr);
       const now=new Date().toISOString();
+      const newJson=packs.map(a=>JSON.stringify(a));
       packs.forEach((a,i)=>{   // 25-Dec-2026 SPEED: jo part badla hi nahi use dobara upload mat karo
-        if(oldJson[i] && oldJson[i]===JSON.stringify(a)) return;
+        if(oldJson[i] && oldJson[i]===newJson[i]) return;
         tx.set(partRef(i+1), {data:DB._clean(a), month, part:i+1, count:a.length, updated:now});
       });
       for(let p=packs.length+1;p<=parts;p++) tx.set(partRef(p), {data:[], month, part:p, count:0, updated:now});   // purane extra parts khaali
       months[month]={parts:packs.length, count:list.length};
       tx.set(idxRef, {data:{...idx, months}, updated:now});
-      res.written=true; saved=list;
+      res.written=true; saved=list; raw={ver:now, parts:newJson};
     });
+    if(raw) rawArch[ck]=raw;          // doosri branch ki file turant baad aaye to bhi download nahi
     try{ delete DB._archCache[key+'|'+month]; delete DB._archCache[key+'|__idx']; }catch(_){}
     if(saved) seedArch(key, month, saved); else delete archMem[key+'|'+month];
     return res;
@@ -648,7 +677,12 @@ window.PBX = (function(){
   async function checkExisting(calls){
     try{
       const months=[...new Set(calls.map(c=>c.date.slice(0,7)))];
-      const lists=await Promise.all(months.map(m=>loadArch(KEY,m).catch(()=>[])));
+      const lists=await Promise.all(months.map(async m=>{
+        const pf=prefetchArch(KEY,m), ck=KEY+'|'+m;      // import ke liye abhi se background me
+        if(archMem[ck]) return archMem[ck].data;
+        const st=await idbGet(ck); if(st && Array.isArray(st.data)) return st.data;
+        const r=await pf; return r ? [].concat(...r.parts.map(js=>js?JSON.parse(js):[])) : [];
+      }));
       const ex=mergeCalls([].concat(...lists));
       const byCid={}, byT={};
       ex.forEach(e=>{ if(realId(e)) byCid[e.call_id]=e; (byT[tKey(e)]=byT[tKey(e)]||[]).push(e); });
@@ -845,7 +879,8 @@ window.PBX = (function(){
   // ── IMPORT ───────────────────────────────────────────────────────────────
   async function doImport(){
     if(!parsed) return;
-    if(typeof _impSaving!=='undefined' && _impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+    if(typeof _impSaving!=='undefined' && _impSaving && !(await _impReady('pbxModal'))) return;   // pichhla save khatam hote hi apne-aap chalega
+    if(!parsed) return;
     if(!isBr(pvBr)){ toast('Please choose the branch first','error'); const b=$('pbx-br'); if(b) b.scrollIntoView({behavior:'smooth',block:'center'}); return; }
     if(pvBrAuto!==null && pvBr!==pvBrAuto && !confirm(`${pvScan&&pvScan.br!==null?`Code ${BR_CODE[pvBrAuto]} (${BR.names[pvBrAuto]}) was found in this file.`:`These PBX lines / agents were saved under "${BR.names[pvBrAuto]}" earlier.`}\n\nSave this file under "${BR.names[pvBr]}"?`)) return;
     const btn=$('pbxImportGo');
@@ -883,8 +918,9 @@ window.PBX = (function(){
       const pend={eq_clients:new Set(), mf_clients:new Set()};   // jo cloud me abhi save nahi hue (Try again ke liye)
       let up=null;
       const job=async()=>{
-        up=await upsertArch(KEY, entries, mergeCalls);   // same call = update, naya = add (double nahi)
-        const rs=await Promise.all([['equity','eq_clients'],['mf','mf_clients']].map(async([seg,key])=>{
+        // calls aur Last Call Date saath-saath save (Try again par dono dobara — double nahi hota)
+        const callsP=upsertArch(KEY, entries, mergeCalls).then(r=>{ up=r; return {ok:true}; }, e=>{ console.log('pbx calls save err',e); return {ok:false, error:e.message||String(e)}; });
+        const rs=await Promise.all([callsP].concat([['equity','eq_clients'],['mf','mf_clients']].map(async([seg,key])=>{
           const out=[];
           (DB.get(key)||[]).forEach(c=>{
             const d=latest[seg+'|'+c.id]; if(!d) return;
@@ -892,7 +928,7 @@ window.PBX = (function(){
             else if(pend[key].has(c.id)) out.push(c);
           });
           return out.length ? DB.setClientsBulk(key,out) : null;
-        }));
+        })));
         return rs.find(r=>r && r.ok===false) || {ok:true};
       };
       const done=()=>{

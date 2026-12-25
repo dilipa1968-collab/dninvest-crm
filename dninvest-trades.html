@@ -669,7 +669,7 @@ async function handleFiles_(fileList){
   // 25-Dec-2026 SPEED: table me naye trades turant dikhao, cloud-save uske baad
   if(touchedMonths.size){
     try{ await onMonthChange(); }catch(e){ console.warn(e); }
-    statusEl.textContent = '☁️ ' + totalNew + ' new trade(s) read — saving to cloud, please do not close this page…';
+    statusEl.textContent = '☁️ ' + totalNew + ' new trade(s) added to the table';
   }
   if(readErrs.length) statusEl.textContent = '❌ Not uploaded, please try again — ' + readErrs.join(' · ');
 

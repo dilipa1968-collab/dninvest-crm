@@ -5890,7 +5890,7 @@ function handleLeadsImportFile(input){
 
 async function doLeadsImport(){
   if(!leadsImportData || !leadsImportData.length) return;
-  if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+  if(_impSaving && !(await _impReady('leadsImportModal'))) return;   // pichhla save khatam hote hi apne-aap chalega
   const existing=DB.get('leads')||[];
   const existingMobiles=new Set(existing.filter(c=>c.mobile).map(c=>c.mobile.trim()));
 
@@ -14704,8 +14704,19 @@ async function doContactImport(){
 // ── ☁️ Import ka cloud-save background me (25-Dec-2026, Dilip) ─────────────
 // Screen turant naye data ke saath khul jati hai; upar ki patti batati hai ki
 // cloud me save ho raha hai / ho gaya / nahi hua (tab "Try again").
-let _impSaving = false;
-window.addEventListener('beforeunload', e=>{ if(_impSaving){ e.preventDefault(); e.returnValue=''; } });
+let _impSaving = false, _impWaiting = false;
+const _impFails = [];   // jo save nahi ho paaye — "Try again" inhe dobara chalata hai
+window.addEventListener('beforeunload', e=>{ if(_impSaving || _impFails.length){ e.preventDefault(); e.returnValue=''; } });
+// Pichhla upload abhi save ho raha ho to chupchap ruko, phir naya chalao (modal band kar diya = cancel)
+async function _impReady(modalId){
+  if(!_impSaving) return true;
+  if(_impWaiting) return false;             // dobara click = kuch nahi
+  _impWaiting = true; document.body.style.cursor='progress';
+  while(_impSaving) await new Promise(r=>setTimeout(r,100));
+  _impWaiting = false; document.body.style.cursor='';
+  const m = modalId && document.getElementById(modalId);
+  return !m || m.classList.contains('open');
+}
 function _impPill(html, bg){
   let d=document.getElementById('impSavePill');
   if(!html){ if(d) d.remove(); return; }
@@ -14714,27 +14725,36 @@ function _impPill(html, bg){
   d.innerHTML=html;
 }
 // job = cloud me save karne wala kaam ({ok:false,error} ya throw = fail); after = save hone ke baad
+// Save chupchap hota hai — message SIRF tab aata hai jab save na ho paaye (25-Dec-2026, Dilip)
 async function _impRun(job, after){
   _impSaving = true;
-  _impPill('☁️ Saving to cloud… you can keep working, just do not close this page','#0891b2');
   let r;
   try{ r = await job(); }catch(e){ console.log('cloud save err',e); r={ok:false, error:e.message||String(e)}; }
   _impSaving = false;
   if(r && r.ok===false){
-    window._impRetry = ()=>_impRun(job, after);
-    _impPill('❌ NOT saved to cloud — '+escapeHtml(r.error||'please check your internet')+' &nbsp;<button onclick="if(!_impSaving) _impRetry()" style="border:none;border-radius:12px;padding:4px 14px;font-weight:800;cursor:pointer">🔄 Try again</button>','#b91c1c');
+    _impFails.push([job, after]);
+    _impPill('❌ NOT saved to cloud — '+escapeHtml(r.error||'please check your internet')+' &nbsp;<button onclick="_impRetry()" style="border:none;border-radius:12px;padding:4px 14px;font-weight:800;cursor:pointer">🔄 Try again</button>','#b91c1c');
     return false;
   }
-  window._impRetry = null;
-  _impPill('✅ Saved to cloud','#0f7a45');
-  setTimeout(()=>{ if(!_impSaving && !window._impRetry) _impPill(''); }, 5000);
+  if(!_impFails.length) _impPill('');
   try{ if(after) after(); }catch(e){ console.log(e); }
   return true;
 }
+async function _impRetry(){
+  if(_impSaving || !_impFails.length) return;
+  const list=_impFails.splice(0); _impPill('');
+  for(const [job, after] of list) await _impRun(job, after);
+}
 function _impCloudSave(key, records, changes, logs){
+  // fail hone ke baad aur retry se pehle hue edit / delete bhi yahan pahunchte hain (_bulkTouch) — retry purana data nahi likhta
+  const live = new Map(records.map(r=>[r.id,r]));
+  (DB._bulkLive[key]=DB._bulkLive[key]||[]).push(live);
   return _impRun(async ()=>{
-    const [r] = await Promise.all([DB.setClientsBulk(key, records), changes ? DB.addMfChangeLogBatch(changes) : null, logs && logs.length ? DB.addActivityLog(logs) : null]);
-    return typeof fdb==='undefined' ? {ok:false, error:'not connected — please check your internet'} : r;
+    const recs=[...live.values()].filter(Boolean);
+    const [r] = await Promise.all([DB.setClientsBulk(key, recs), changes ? DB.addMfChangeLogBatch(changes) : null, logs && logs.length ? DB.addActivityLog(logs) : null]);
+    const res = typeof fdb==='undefined' ? {ok:false, error:'not connected — please check your internet'} : r;
+    if(!(res && res.ok===false)) DB._bulkLive[key]=DB._bulkLive[key].filter(m=>m!==live);
+    return res;
   }, ()=>{
     if(key==='mf_clients' && getCurrentPageId()==='mf-clients') renderMfTable();
     if(key==='eq_clients' && getCurrentPageId()==='eq-clients') renderEqTable();
@@ -14742,7 +14762,7 @@ function _impCloudSave(key, records, changes, logs){
 }
 
 async function doImport(){
-  if(_impSaving){ toast('The last import is still saving — please wait a few seconds','error'); return; }
+  if(_impSaving && !(await _impReady('importModal'))) return;   // pichhla save khatam hote hi apne-aap chalega
   if(importData.activeTab==='contact'){ await doContactImport(); return; }
   if(typeof fdb==='undefined'){ toast('⚠️ Not connected to the cloud — import stopped. Please refresh the page and try again','error'); return; }
   const tab = importData.activeTab;
@@ -15984,7 +16004,7 @@ function handleEqFile(input, wbReady){
 
 async function doEqImport(){
   if(!eqImportData || !eqImportData.length) return;
-  if(_impSaving){ toast('The last import is still saving — please wait a few seconds','error'); return; }
+  if(_impSaving && !(await _impReady())) return;   // pichhla save khatam hote hi apne-aap chalega
   if(typeof fdb==='undefined'){ toast('⚠️ Not connected to the cloud — import stopped. Please refresh the page and try again','error'); return; }
   const existing = DB.get('eq_clients')||[];
   const byCode = {}, byName = {};
@@ -16261,7 +16281,7 @@ function showEqBulkBadDobReport(){
 async function doEqBulkUpdate(){
   if(CU.role!=='admin') return;
   if(!eqBulkData || !eqBulkData.length) return;
-  if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+  if(_impSaving && !(await _impReady('eqBulkModal'))) return;   // pichhla save khatam hote hi apne-aap chalega
   const existing = DB.get('eq_clients')||[];
   const byCode = {};
   existing.forEach(c=>{ if(c.code) byCode[String(c.code).trim().toUpperCase()] = c; });
@@ -16429,7 +16449,7 @@ function showMfBulkDobBadReport(){
 async function doMfBulkDobUpdate(){
   if(CU.role!=='admin') return;
   if(!mfBulkDobData || !mfBulkDobData.length) return;
-  if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+  if(_impSaving && !(await _impReady('mfBulkDobModal'))) return;   // pichhla save khatam hote hi apne-aap chalega
   const existing = DB.get('mf_clients')||[];
   const byClientId = {}, byPan = {};
   existing.forEach(c=>{

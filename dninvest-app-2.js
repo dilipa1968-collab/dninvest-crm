@@ -1108,7 +1108,7 @@ const MFUP = {
     if(CU.role!=='admin'){ toast('Admin only','error'); if(input) input.value=''; return; }
     const file=input&&input.files&&input.files[0]; if(input) input.value='';
     if(!file) return;
-    readExcel(file,(err,rows)=>{
+    readExcel(file,async(err,rows)=>{
       if(err||!rows||!rows.length){ toast('Could not read file','error'); return; }
       const spec={date:['date'],type:['type','txntype','transactiontype'],client_name:['clientname','name','client'],mobile:['mobile','mobileno','phone','contact'],pan:['pan','pancard','panno'],fund_name:['fundname','fund','scheme','schemename'],amount:['amount','amt'],rm:['rm','dealer','relationshipmanager','dealername'],remarks:['remark','remarks','note']};
       let hdrIdx=-1, colMap={};
@@ -1153,7 +1153,7 @@ const MFUP = {
       }
       if(!newEntries.length){ toast('No valid rows found','error'); return; }
       if(!confirm(newEntries.length+' MF business entries will be uploaded (status: Approved)'+(skipped?(', '+skipped+' blank/invalid skipped'):'')+'.\nConfirm?')) return;
-      if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+      if(_impSaving && !(await _impReady())) return;   // pichhla save khatam hote hi apne-aap chalega
       _impRun(()=>DB.appendMfBizEntriesBulk('entries', newEntries), ()=>{      // "uploaded" tabhi jab sach me save ho
         if(typeof renderMfTxnTable==='function') renderMfTxnTable();
         refreshDash&&refreshDash();
@@ -1176,7 +1176,7 @@ const MFUP = {
     if(CU.role!=='admin'){ toast('Admin only','error'); if(input) input.value=''; return; }
     const file=input&&input.files&&input.files[0]; if(input) input.value='';
     if(!file) return;
-    readExcel(file,(err,rows)=>{
+    readExcel(file,async(err,rows)=>{
       if(err||!rows||!rows.length){ toast('Could not read file','error'); return; }
       const spec={date:['date'],client_name:['clientname','name','client'],client_code:['clientcode','code','ucc','clientcodeucc'],mobile:['mobile','mobileno','phone','contact'],rm:['rm','tradingrm','dealer','relationshipmanager'],opening_rm:['openingrm','openrm','openingrelationshipmanager','openingdealer'],remarks:['remark','remarks','note']};
       let hdrIdx=-1, colMap={};
@@ -1217,7 +1217,7 @@ const MFUP = {
       }
       if(!newEntries.length){ toast('No valid rows found','error'); return; }
       if(!confirm(newEntries.length+' Demat entries will be uploaded (status: Approved)'+(skipped?(', '+skipped+' blank/invalid skipped'):'')+'.\nConfirm?')) return;
-      if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+      if(_impSaving && !(await _impReady())) return;   // pichhla save khatam hote hi apne-aap chalega
       _impRun(()=>DB.appendMfBizEntriesBulk('eq_entries', newEntries), ()=>{   // sirf nayi entries jodo — doosre ki abhi ki entry na mite
         if(typeof renderEqDematTable==='function') renderEqDematTable();
         refreshDash&&refreshDash();
@@ -1438,8 +1438,8 @@ const BULK = {
   },
 
   // ── 1) SET RM (map / change) ──
-  setRm(){
-    if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+  async setRm(){
+    if(_impSaving && !(await _impReady())) return;   // pichhla save khatam hote hi apne-aap chalega
     const seg=this.ensureBar().dataset.seg;
     const newRm=normRm((document.getElementById('bb-rm')||{value:''}).value.trim());
     if(!newRm){ toast('Choose an RM first','error'); return; }
@@ -1459,8 +1459,8 @@ const BULK = {
   },
 
   // ── 2) UNMAP (clear RM) ──
-  unmap(){
-    if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+  async unmap(){
+    if(_impSaving && !(await _impReady())) return;   // pichhla save khatam hote hi apne-aap chalega
     const seg=this.ensureBar().dataset.seg;
     const recs=this._selRecords(seg).filter(c=>(c.rm||'').trim()!=='');
     if(!recs.length){ toast('None of these have an RM mapped','error'); return; }
@@ -1476,8 +1476,8 @@ const BULK = {
   },
 
   // ── 3) SHIFT segment ──
-  shift(seg,target){
-    if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+  async shift(seg,target){
+    if(_impSaving && !(await _impReady())) return;   // pichhla save khatam hote hi apne-aap chalega
     const recs=this._selRecords(seg);
     if(!recs.length) return;
     const cleanMob=v=>String(v||'').replace(/\D/g,'').slice(-10);
