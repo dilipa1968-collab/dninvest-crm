@@ -1118,9 +1118,13 @@ const MFUP = {
       }
       if(hdrIdx<0){ toast('Header row not found — use the Template columns','error'); return; }
       const mf=DB.get('mf_clients')||[];
+      // 25-Dec-2026 SPEED: har row par poori client list dhoondhne ki jagah ek baar index
+      const ix=[{},{},{}], put=(o,k,i)=>{ if(k && o[k]===undefined) o[k]=i; };
+      mf.forEach((c,i)=>{ put(ix[0],(c.pan||'').trim().toUpperCase(),i); put(ix[1],String(c.mobile||'').replace(/\D/g,'').slice(-10),i); put(ix[2],'n:'+(c.name||'').trim().toLowerCase(),i); });
       const findClient=(name,pan,mob)=>{
         pan=(pan||'').trim().toUpperCase(); mob=(mob||'').replace(/\D/g,'').slice(-10); name=(name||'').trim().toLowerCase();
-        return mf.find(c=>(pan&&(c.pan||'').trim().toUpperCase()===pan)||(mob&&String(c.mobile||'').replace(/\D/g,'').slice(-10)===mob)||(name&&(c.name||'').trim().toLowerCase()===name));
+        const h=[pan?ix[0][pan]:undefined, mob?ix[1][mob]:undefined, name?ix[2]['n:'+name]:undefined].filter(x=>x!==undefined);
+        return h.length ? mf[Math.min(...h)] : undefined;   // list me jo sabse pehle mile (pehle jaisa hi)
       };
       const newEntries=[]; let skipped=0;
       for(let i=hdrIdx+1;i<rows.length;i++){
@@ -1149,11 +1153,12 @@ const MFUP = {
       }
       if(!newEntries.length){ toast('No valid rows found','error'); return; }
       if(!confirm(newEntries.length+' MF business entries will be uploaded (status: Approved)'+(skipped?(', '+skipped+' blank/invalid skipped'):'')+'.\nConfirm?')) return;
-      DB.appendMfBizEntriesBulk('entries', newEntries).then(()=>{
+      if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+      _impRun(()=>DB.appendMfBizEntriesBulk('entries', newEntries), ()=>{      // "uploaded" tabhi jab sach me save ho
         if(typeof renderMfTxnTable==='function') renderMfTxnTable();
         refreshDash&&refreshDash();
+        toast(newEntries.length+' MF entries uploaded','success');
       });
-      toast(newEntries.length+' MF entries uploaded','success');
     });
   },
 
@@ -1181,9 +1186,13 @@ const MFUP = {
       }
       if(hdrIdx<0){ toast('Header row not found — use the Template columns','error'); return; }
       const eq=DB.get('eq_clients')||[];
+      // 25-Dec-2026 SPEED: har row par poori client list dhoondhne ki jagah ek baar index
+      const ix=[{},{},{}], put=(o,k,i)=>{ if(k && o[k]===undefined) o[k]=i; };
+      eq.forEach((c,i)=>{ put(ix[0],(c.code||'').trim().toUpperCase(),i); put(ix[1],String(c.mobile||'').replace(/\D/g,'').slice(-10),i); put(ix[2],'n:'+(c.name||'').trim().toLowerCase(),i); });
       const findClient=(name,code,mob)=>{
         code=(code||'').trim().toUpperCase(); mob=(mob||'').replace(/\D/g,'').slice(-10); name=(name||'').trim().toLowerCase();
-        return eq.find(c=>(code&&(c.code||'').trim().toUpperCase()===code)||(mob&&String(c.mobile||'').replace(/\D/g,'').slice(-10)===mob)||(name&&(c.name||'').trim().toLowerCase()===name));
+        const h=[code?ix[0][code]:undefined, mob?ix[1][mob]:undefined, name?ix[2]['n:'+name]:undefined].filter(x=>x!==undefined);
+        return h.length ? eq[Math.min(...h)] : undefined;   // list me jo sabse pehle mile (pehle jaisa hi)
       };
       const newEntries=[]; let skipped=0;
       for(let i=hdrIdx+1;i<rows.length;i++){
@@ -1208,10 +1217,12 @@ const MFUP = {
       }
       if(!newEntries.length){ toast('No valid rows found','error'); return; }
       if(!confirm(newEntries.length+' Demat entries will be uploaded (status: Approved)'+(skipped?(', '+skipped+' blank/invalid skipped'):'')+'.\nConfirm?')) return;
-      setEqDematEntries(getEqDematEntries().concat(newEntries));
-      if(typeof renderEqDematTable==='function') renderEqDematTable();
-      refreshDash&&refreshDash();
-      toast(newEntries.length+' Demat entries uploaded','success');
+      if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
+      _impRun(()=>DB.appendMfBizEntriesBulk('eq_entries', newEntries), ()=>{   // sirf nayi entries jodo — doosre ki abhi ki entry na mite
+        if(typeof renderEqDematTable==='function') renderEqDematTable();
+        refreshDash&&refreshDash();
+        toast(newEntries.length+' Demat entries uploaded','success');
+      });
     });
   }
 };
@@ -1428,6 +1439,7 @@ const BULK = {
 
   // ── 1) SET RM (map / change) ──
   setRm(){
+    if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
     const seg=this.ensureBar().dataset.seg;
     const newRm=normRm((document.getElementById('bb-rm')||{value:''}).value.trim());
     if(!newRm){ toast('Choose an RM first','error'); return; }
@@ -1441,14 +1453,14 @@ const BULK = {
         const key=this.KEY[seg], logs=[];
         change.forEach(c=>{ const old=c.rm||'—'; c.rm=newRm; c.updated=today();
           logs.push({id:uid(),type:'bulk_rm_update',seg,client_id:c.id,client_name:c.name,rm:newRm,by:CU.name,date:new Date().toISOString(),changes:[{field:'rm',old,new:newRm}]}); });
-        await DB.setClientsBulk(key,change);
-        if(logs.length) await DB.addActivityLog(logs);
+        _impCloudSave(key,change,null,logs);   // background
         this._done(seg,`✅ ${change.length} client(s) — RM set to ${newRm}`);
       });
   },
 
   // ── 2) UNMAP (clear RM) ──
   unmap(){
+    if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
     const seg=this.ensureBar().dataset.seg;
     const recs=this._selRecords(seg).filter(c=>(c.rm||'').trim()!=='');
     if(!recs.length){ toast('None of these have an RM mapped','error'); return; }
@@ -1458,14 +1470,14 @@ const BULK = {
         const key=this.KEY[seg], logs=[];
         recs.forEach(c=>{ const old=c.rm||'—'; c.rm=''; c.updated=today();
           logs.push({id:uid(),type:'bulk_rm_update',seg,client_id:c.id,client_name:c.name,rm:'',by:CU.name,date:new Date().toISOString(),changes:[{field:'rm',old,new:'(unmapped)'}]}); });
-        await DB.setClientsBulk(key,recs);
-        if(logs.length) await DB.addActivityLog(logs);
+        _impCloudSave(key,recs,null,logs);
         this._done(seg,`✅ ${recs.length} client(s) unmapped`);
       });
   },
 
   // ── 3) SHIFT segment ──
   shift(seg,target){
+    if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
     const recs=this._selRecords(seg);
     if(!recs.length) return;
     const cleanMob=v=>String(v||'').replace(/\D/g,'').slice(-10);
@@ -1493,8 +1505,7 @@ const BULK = {
           create.forEach(c=>{ let id=uid(); while(mf.some(x=>x.id===id)||recsNew.some(x=>x.id===id)) id=uid();
             recsNew.push({id,name:c.name,mobile:c.mobile||'',pan:(c.pan||'').trim().toUpperCase(),email:c.email||'',rm:c.rm||'',status:'Prospect',aum:null,sip_amount:null,sip_count:null,last_invest_date:'',last_call_date:c.last_call_date||'',next_call:'',followup_status:'',remarks:`Shifted from Equity${c.code?' (Code: '+c.code+')':''}`,created:today(),updated:today()});
             logs.push({id:uid(),type:'add',seg:'mf',client_id:id,client_name:c.name,rm:c.rm||'',by:CU.name,date:new Date().toISOString(),changes:[]}); });
-          await DB.setClientsBulk('mf_clients',recsNew);
-          if(logs.length) await DB.addActivityLog(logs);
+          _impCloudSave('mf_clients',recsNew,null,logs);
           this._done('eq',`✅ ${recsNew.length} client(s) added to MF (Equity intact)`); renderMfTable();
         });
 
@@ -1533,8 +1544,7 @@ const BULK = {
           create.forEach(c=>{ let id=uid(); while(eq.some(x=>x.id===id)||recsNew.some(x=>x.id===id)) id=uid();
             recsNew.push({id,code:codeMap[c.id],name:c.name,mobile:c.mobile||'',email:c.email||'',rm:c.rm||'',status:'Active',asset_value:null,revenue:null,last_trade_date:'',last_trade_month:'',last_call_date:c.last_call_date||'',next_call:'',followup_status:'',remarks:`Shifted from MF${c.pan?' (PAN: '+c.pan+')':''}`,created:today(),updated:today()});
             logs.push({id:uid(),type:'add',seg:'equity',client_id:id,client_name:c.name,rm:c.rm||'',by:CU.name,date:new Date().toISOString(),changes:[]}); });
-          await DB.setClientsBulk('eq_clients',recsNew);
-          if(logs.length) await DB.addActivityLog(logs);
+          _impCloudSave('eq_clients',recsNew,null,logs);
           this._done('mf',`✅ ${recsNew.length} client(s) added to Equity (MF intact)`); renderEqTable();
         });
 

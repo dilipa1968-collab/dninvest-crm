@@ -583,14 +583,16 @@ window.PBX = (function(){
     if(!window.fdb) throw new Error('Could not connect to the server — please check the internet');
     const idxRef=fdb.collection('crm_data').doc('logarch_'+key+'_index');
     const partRef=p=>fdb.collection('crm_data').doc('logarch_'+key+'_'+month+'_p'+p);
-    let res={before:0, after:0, written:false};
+    let res={before:0, after:0, written:false}, saved=null;
     await fdb.runTransaction(async tx=>{
+      saved=null;
       const idxDoc=await tx.get(idxRef);
       const idx=(idxDoc.exists && idxDoc.data() && idxDoc.data().data) ? idxDoc.data().data : {};
       const months={...(idx.months||{})};
       const parts=(months[month]||{}).parts||0;
       const all=[];
-      for(let p=1;p<=parts;p++){ const d=await tx.get(partRef(p)); if(d.exists && d.data() && Array.isArray(d.data().data)) all.push(...d.data().data); }
+      const docs=await Promise.all(Array.from({length:parts},(_,i)=>tx.get(partRef(i+1))));   // saath-saath
+      const oldJson=docs.map(d=>{ const a=d.exists && d.data() && d.data().data; if(!Array.isArray(a)) return null; const js=JSON.stringify(a); a.forEach(x=>all.push(x)); return js; });
       const list=transform(all);
       res={before:all.length, after:list.length, written:false};
       if(list===null || list.skip) return;                       // kuch badalna nahi
@@ -598,14 +600,17 @@ window.PBX = (function(){
       list.forEach(e=>{ const sz=jsonBytes(e)+1; if(arr.length && size+sz>ARCH_LIMIT){ packs.push(arr); arr=[]; size=2; } arr.push(e); size+=sz; });
       packs.push(arr);
       const now=new Date().toISOString();
-      packs.forEach((a,i)=>tx.set(partRef(i+1), {data:DB._clean(a), month, part:i+1, count:a.length, updated:now}));
+      packs.forEach((a,i)=>{   // 25-Dec-2026 SPEED: jo part badla hi nahi use dobara upload mat karo
+        if(oldJson[i] && oldJson[i]===JSON.stringify(a)) return;
+        tx.set(partRef(i+1), {data:DB._clean(a), month, part:i+1, count:a.length, updated:now});
+      });
       for(let p=packs.length+1;p<=parts;p++) tx.set(partRef(p), {data:[], month, part:p, count:0, updated:now});   // purane extra parts khaali
       months[month]={parts:packs.length, count:list.length};
       tx.set(idxRef, {data:{...idx, months}, updated:now});
-      res.written=true;
+      res.written=true; saved=list;
     });
     try{ delete DB._archCache[key+'|'+month]; delete DB._archCache[key+'|__idx']; }catch(_){}
-    dropArch(key);
+    if(saved) seedArch(key, month, saved); else delete archMem[key+'|'+month];
     return res;
   }
   // Naye entries jodo / purane update karo — mahine-wise, ek transaction me
@@ -840,6 +845,7 @@ window.PBX = (function(){
   // ── IMPORT ───────────────────────────────────────────────────────────────
   async function doImport(){
     if(!parsed) return;
+    if(typeof _impSaving!=='undefined' && _impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
     if(!isBr(pvBr)){ toast('Please choose the branch first','error'); const b=$('pbx-br'); if(b) b.scrollIntoView({behavior:'smooth',block:'center'}); return; }
     if(pvBrAuto!==null && pvBr!==pvBrAuto && !confirm(`${pvScan&&pvScan.br!==null?`Code ${BR_CODE[pvBrAuto]} (${BR.names[pvBrAuto]}) was found in this file.`:`These PBX lines / agents were saved under "${BR.names[pvBrAuto]}" earlier.`}\n\nSave this file under "${BR.names[pvBr]}"?`)) return;
     const btn=$('pbxImportGo');
@@ -867,27 +873,35 @@ window.PBX = (function(){
         clients:c.matches.map(m=>({seg:m.seg,id:m.id,name:m.name})),
         br:pvBr, uploaded_by:u?u.name:'', uploaded_at:nowIso
       }));
-      btn.textContent='⏳ Saving calls…';
-      const up=await upsertArch(KEY, entries, mergeCalls);   // same call = update, naya = add (double nahi)
 
+      // 25-Dec-2026 SPEED: popup turant band; calls + Last Call Date background me save
+      // hote hain (upar ki patti: saving / saved / Try again).
+      const latest={}, brName=BR.names[pvBr], months=[...new Set(entries.map(e=>e.date.slice(0,7)))];   // latest: seg|id → date
       // Last Call Date — sirf Connected RM call (post-trade auto call nahi), aur sirf agar naya ho
-      const latest={};   // seg|id → date
       entries.forEach(e=>{ if(e.system || !isConS(e.status)) return;
         e.client_keys.forEach(k=>{ if(!latest[k] || e.date>latest[k]) latest[k]=e.date; }); });
-      let updEq=[], updMf=[];
-      [['equity','eq_clients',updEq],['mf','mf_clients',updMf]].forEach(([seg,key,out])=>{
-        (DB.get(key)||[]).forEach(c=>{
-          const d=latest[seg+'|'+c.id];
-          if(d && (!c.last_call_date || String(c.last_call_date).slice(0,10)<d)) out.push({...c,last_call_date:d});
-        });
-      });
-      if(updEq.length) await DB.setClientsBulk('eq_clients',updEq);
-      if(updMf.length) await DB.setClientsBulk('mf_clients',updMf);
-
-      closeModal('pbxModal');
-      refreshAfterImport([...new Set(entries.map(e=>e.date.slice(0,7)))]);
-      toast(`✅ ${BR.names[pvBr]}: PBX calls saved — ${nf(up.added)} new, ${nf(up.updated)} already saved (updated) · Last Call Date updated for ${nf(updEq.length)} Equity and ${nf(updMf.length)} MF clients`,'success');
-      try{ const pg=getCurrentPageId(); if(pg==='eq-clients') renderEqTable(); else if(pg==='mf-clients') renderMfTable(); updateBadges(); }catch(_){}
+      const pend={eq_clients:new Set(), mf_clients:new Set()};   // jo cloud me abhi save nahi hue (Try again ke liye)
+      let up=null;
+      const job=async()=>{
+        up=await upsertArch(KEY, entries, mergeCalls);   // same call = update, naya = add (double nahi)
+        const rs=await Promise.all([['equity','eq_clients'],['mf','mf_clients']].map(async([seg,key])=>{
+          const out=[];
+          (DB.get(key)||[]).forEach(c=>{
+            const d=latest[seg+'|'+c.id]; if(!d) return;
+            if(!c.last_call_date || String(c.last_call_date).slice(0,10)<d){ pend[key].add(c.id); out.push({...c,last_call_date:d}); }
+            else if(pend[key].has(c.id)) out.push(c);
+          });
+          return out.length ? DB.setClientsBulk(key,out) : null;
+        }));
+        return rs.find(r=>r && r.ok===false) || {ok:true};
+      };
+      const done=()=>{
+        refreshAfterImport(months);
+        toast(`✅ ${brName}: PBX calls saved — ${nf(up.added)} new, ${nf(up.updated)} already saved (updated) · Last Call Date updated for ${nf(pend.eq_clients.size)} Equity and ${nf(pend.mf_clients.size)} MF clients`,'success');
+        try{ const pg=getCurrentPageId(); if(pg==='eq-clients') renderEqTable(); else if(pg==='mf-clients') renderMfTable(); updateBadges(); }catch(_){}
+      };
+      if(typeof _impRun==='function'){ closeModal('pbxModal'); _impRun(job, done); }
+      else { const r=await job(); if(r.ok===false) throw new Error(r.error); closeModal('pbxModal'); done(); }   // purani app-1 file ke saath
     }catch(e){
       console.log('PBX import err',e);
       toast('PBX import failed: '+(e.message||e),'error');
@@ -999,7 +1013,9 @@ window.PBX = (function(){
       archFlight[ck]=(async()=>{
         try{
           await window.waitForFdb(8000);
+          const sq=archSeq[ck]||0;
           const d=await DB.fetchLogMonth(key,month) || [];
+          if((archSeq[ck]||0)!==sq && archMem[ck]){ try{ DB._archCache[ck]={at:Date.now(), data:archMem[ck].data}; }catch(_){} return archMem[ck].data; }   // beech me naya upload save hua — purani copy mat rakho
           archMem[ck]={at:Date.now(), data:d};
           idbSet(ck,{at:Date.now(), data:d});
           return d;
@@ -1015,6 +1031,16 @@ window.PBX = (function(){
       return base;
     }
     return fetchFresh();
+  }
+  // Abhi-abhi save kiya mahina seedhe device cache me — dobara download nahi
+  const archSeq={};
+  function seedArch(key, month, list){
+    const ck=key+'|'+month, by={};
+    list.forEach(x=>{ if(x&&x.id) by[x.id]=x; });
+    const data=Object.values(by).sort((a,b)=>String(b.ts||b.date||'').localeCompare(String(a.ts||a.date||'')));   // DB.fetchLogMonth jaisa hi
+    archSeq[ck]=(archSeq[ck]||0)+1;
+    archMem[ck]={at:Date.now(), data}; idbSet(ck,{at:Date.now(), data});
+    try{ DB._archCache[ck]={at:Date.now(), data}; }catch(_){}
   }
   function dropArch(key){ Object.keys(archMem).forEach(k=>{ if(k.startsWith(key+'|')) delete archMem[k]; }); }
   // naya data aaya — khuli screen chupchap dobara banao
@@ -1291,9 +1317,8 @@ window.PBX = (function(){
   }
   function refreshAfterImport(months){
     Object.keys(monthCache).forEach(k=>delete monthCache[k]);
-    dropArch(KEY);
     const ms=[...new Set([today().slice(0,7)].concat(months||[]))];
-    Promise.all(ms.map(m=>getMonth(m,'fresh'))).then(()=>{ decorateSoon('eq-table','equity'); });
+    Promise.all(ms.map(m=>getMonth(m,true))).then(()=>{ decorateSoon('eq-table','equity'); });
   }
 
   // ── 2) 🔍 Call Verification report ───────────────────────────────────────
@@ -1588,8 +1613,8 @@ window.PBX = (function(){
         if(!list.length){ body.innerHTML='<div class="pbx-err">❌ No orders found in this file. Please upload the broker’s order-call reconciliation file (it must have <b>Order Id</b>, <b>S2K Id</b> and <b>Order Time</b> columns).</div>'; return; }
         await Promise.race([loadRmMap(), sleep(4000)]);
         const days=[...new Set(list.map(o=>o.date))].sort(), lastD=days[days.length-1];
-        const old=await loadArch(OKEY,lastD.slice(0,7),null,{fresh:true}).catch(()=>null);
         const sc=scanBr(wb,f.name);
+        const old=sc.br!==null ? null : await loadArch(OKEY,lastD.slice(0,7),null,{fresh:true}).catch(()=>null);   // sirf branch poochhni ho tab
         const br=sc.br!==null ? sc.br : await askBranch(f.name, `${sc.mixed?'⚠️ Both 437 and 1278 were found in this file.<br>':''}${nf(list.length)} orders · ${days.map(d=>fmtDate(d)).join(', ')}`, old?brStat(old.filter(o=>o.date===lastD)):null);
         if(br===null){ toast('Upload cancelled — nothing was saved'); runOrders(); return; }
         body.innerHTML=`<div class="pbx-load"><div class="pbx-spin"></div> Saving ${nf(list.length)} orders…</div>`;
@@ -1601,7 +1626,6 @@ window.PBX = (function(){
         const dates=[...new Set(list.map(o=>o.date))].sort();
         $('pbxv-date').value=dates[dates.length-1];
         toast(`✅ ${BR.names[br]}: Orders saved for ${dates.map(d=>fmtDate(d)).join(', ')} — ${nf(up.added)} new, ${nf(up.updated)} already saved (updated).`,'success');
-        dropArch(OKEY);
         runOrders(false, true);
       }catch(err){ console.log(err); body.innerHTML='<div class="pbx-err">❌ Could not save the file: '+esc(err.message||err)+'</div>'; }
     };

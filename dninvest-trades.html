@@ -210,8 +210,13 @@ let currentMonth = null;
 function monthKey(d){ return d.slice(0,7); }               // "2026-08-25" -> "2026-08"
 function monthDocId(mk){ return 'trades_' + mk.replace('-','_'); }  // "2026-08" -> "trades_2026_08"
 
-async function loadMonth(mk){
+// 25-Dec-2026 SPEED: har mahine ke har hisse ka nishaan (kya cloud me pehle se yahi hai?)
+let monthMeta = {};    // { "2026-08": {updated, eq:[sig], fo:[sig]} }
+function sigOf(js){ let a=0xdeadbeef, b=0x41c6ce57; for(let i=0;i<js.length;i++){ const c=js.charCodeAt(i); a=Math.imul(a^c,2654435761); b=Math.imul(b^c,1597334677); } return js.length+':'+(a>>>0)+':'+(b>>>0); }
+
+async function loadMonth(mk, strict){
   if(monthCache[mk]) return monthCache[mk];
+  delete monthMeta[mk];
   let equity = [], fo = [];
   try{
     const manifest = await fdb.collection('trade_data').doc(monthDocId(mk)).get();
@@ -223,6 +228,8 @@ async function loadMonth(mk){
         for(let i=0;i<eqN;i++) fetches.push(fdb.collection('trade_data').doc(monthDocId(mk)+'__eq'+i).get());
         for(let i=0;i<foN;i++) fetches.push(fdb.collection('trade_data').doc(monthDocId(mk)+'__fo'+i).get());
         const docs = await Promise.all(fetches);
+        const sg = a=>a.map(d=>d.exists ? sigOf(JSON.stringify((d.data()||{}).data||[])) : '');
+        monthMeta[mk] = {updated:m.updated||'', eq:sg(docs.slice(0,eqN)), fo:sg(docs.slice(eqN))};
         docs.slice(0,eqN).forEach(d=>{ if(d.exists) equity = equity.concat((d.data()||{}).data||[]); });
         docs.slice(eqN).forEach(d=>{ if(d.exists) fo = fo.concat((d.data()||{}).data||[]); });
       } else {
@@ -236,6 +243,8 @@ async function loadMonth(mk){
     }
   }catch(e){
     console.warn('loadMonth failed', mk, e);
+    delete monthMeta[mk];
+    if(strict) throw new Error('could not read the saved trades of '+mk+' (internet?)');   // khaali maan kar save karne se purana data mit jaata
   }
   monthCache[mk] = {equity, fo};
   return monthCache[mk];
@@ -273,17 +282,24 @@ async function saveMonth(mk){
   // so if anything fails midway, the old manifest still points to a
   // complete, readable set of shards.
   const coll = fdb.collection('trade_data');
+  // 25-Dec-2026 SPEED: jo hissa badla hi nahi use dobara upload mat karo. Sirf tab jab
+  // cloud me abhi bhi wahi version ho jo humne padha tha — warna sab likho (pehle jaisa).
+  const eqSig = eqChunks.map(c=>sigOf(JSON.stringify(c))), foSig = foChunks.map(c=>sigOf(JSON.stringify(c)));
+  let old = monthMeta[mk]; delete monthMeta[mk];      // beech me fail hua to agli baar sab likha jaaye
+  if(old){ try{ const d=await coll.doc(monthDocId(mk)).get(); if(!d.exists || !old.updated || (d.data()||{}).updated!==old.updated) old=null; }catch(e){ old=null; } }
   const writes = [];
-  eqChunks.forEach((chunk,i)=> writes.push(()=>coll.doc(monthDocId(mk)+'__eq'+i).set({data: chunk})));
-  foChunks.forEach((chunk,i)=> writes.push(()=>coll.doc(monthDocId(mk)+'__fo'+i).set({data: chunk})));
+  eqChunks.forEach((chunk,i)=>{ if(!old || old.eq[i]!==eqSig[i]) writes.push(()=>coll.doc(monthDocId(mk)+'__eq'+i).set({data: chunk})); });
+  foChunks.forEach((chunk,i)=>{ if(!old || old.fo[i]!==foSig[i]) writes.push(()=>coll.doc(monthDocId(mk)+'__fo'+i).set({data: chunk})); });
   const PARALLEL = 3;
   for(let i=0;i<writes.length;i+=PARALLEL){
     await Promise.all(writes.slice(i,i+PARALLEL).map(fn=>fn()));
   }
+  const updated = new Date().toISOString();
   await coll.doc(monthDocId(mk)).set({
     sharded: true, eqShards: eqChunks.length, foShards: foChunks.length,
-    updated: new Date().toISOString()
+    updated
   });
+  monthMeta[mk] = {updated, eq:eqSig, fo:foSig};
 }
 
 // ── Column detection: Equity files have "SCRIP NAME" as a plain column;
@@ -554,7 +570,22 @@ function parseWorkbook(wb){
   return {seg, rows: out};
 }
 
+let upBusy = false;
+window.addEventListener('beforeunload', e=>{ if(upBusy){ e.preventDefault(); e.returnValue=''; } });
 async function handleFiles(fileList){
+  if(upBusy){ alert('The last upload is still saving — please wait a few seconds.'); return; }
+  upBusy = true;
+  try{ await handleFiles_(fileList); } finally{ upBusy = false; }
+}
+// Mahina pehle se khula hai par kisi aur computer se badla ho → taaza padho, warna uska upload mit jaata
+async function freshMonth(mk){
+  if(monthCache[mk]){
+    const d = await fdb.collection('trade_data').doc(monthDocId(mk)).get();
+    if(d.exists && (!monthMeta[mk] || (d.data()||{}).updated!==monthMeta[mk].updated)) delete monthCache[mk];
+  }
+  return loadMonth(mk, true);
+}
+async function handleFiles_(fileList){
   const files = Array.from(fileList);
   if(!files.length) return;
   const statusEl = document.getElementById('uploadStatus');
@@ -562,6 +593,7 @@ async function handleFiles(fileList){
 
   const touchedMonths = new Set();
   let totalNew = 0, totalSkippedDup = 0, totalEnriched = 0, filesOk = 0, filesFailed = 0, rmLookedUp = 0, rmUnmatched = 0;
+  const freshDone = new Set(), readErrs = [];
   let rmMap = null;   // only fetched if actually needed (a file has no DEALER column)
 
   for(const file of files){
@@ -603,7 +635,7 @@ async function handleFiles(fileList){
       });
 
       for(const mk in byMonth){
-        await loadMonth(mk);
+        if(freshDone.has(mk)) await loadMonth(mk, true); else { await freshMonth(mk); freshDone.add(mk); }
         const bucket = monthCache[mk][parsed.seg==='EQ' ? 'equity' : 'fo'];
         const byId = new Map(bucket.map(x=>[x.id, x]));
         byMonth[mk].forEach(r=>{
@@ -629,9 +661,17 @@ async function handleFiles(fileList){
       }
     }catch(e){
       console.warn('file parse failed', file.name, e);
-      filesFailed++;
+      if(/could not read the saved trades|network|offline|unavailable/i.test(e.message||'')){ readErrs.push(file.name+': '+(e.message||e)); if(filesOk) filesOk--; }
+      else filesFailed++;
     }
   }
+
+  // 25-Dec-2026 SPEED: table me naye trades turant dikhao, cloud-save uske baad
+  if(touchedMonths.size){
+    try{ await onMonthChange(); }catch(e){ console.warn(e); }
+    statusEl.textContent = '☁️ ' + totalNew + ' new trade(s) read — saving to cloud, please do not close this page…';
+  }
+  if(readErrs.length) statusEl.textContent = '❌ Not uploaded, please try again — ' + readErrs.join(' · ');
 
   for(const mk of touchedMonths){
     try{
@@ -1528,7 +1568,7 @@ async function refreshData(){
 }
 
 document.getElementById('uploadBtn').addEventListener('click', ()=>document.getElementById('fileUpload').click());
-document.getElementById('fileUpload').addEventListener('change', e=>handleFiles(e.target.files));
+document.getElementById('fileUpload').addEventListener('change', e=>{ handleFiles(e.target.files); e.target.value=''; });   // wahi file dobara bhi chun sako
 
 const dropZone = document.getElementById('dropZone');
 dropZone.addEventListener('click', ()=>document.getElementById('fileUpload').click());

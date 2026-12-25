@@ -1229,6 +1229,8 @@ const DB = {
     }
 
     this._writing[key] = (this._writing[key]||0) + 1;
+    const live = new Map(records.map(r=>[r.id,r]));
+    (this._bulkLive[key]=this._bulkLive[key]||[]).push(live);
     try{
       if(typeof fdb!=='undefined'){
         const docRef = fdb.collection('crm_data').doc(key);
@@ -1237,16 +1239,17 @@ const DB = {
           const doc = await tx.get(docRef);
           let latest = (doc.exists && doc.data() && doc.data().data) ? doc.data().data : merged;
           let lmap = {}; latest.forEach(c=>lmap[c.id]=c);
-          records.forEach(r=>lmap[r.id]=r);
+          records.forEach(r=>{ const x=live.get(r.id); if(x) lmap[r.id]=x; else delete lmap[r.id]; });
           latest = Object.values(lmap);
           tx.set(docRef, {data:DB._clean(latest), updated:new Date().toISOString()});
           finalData = latest;
         });
-        if(finalData) this.setLocal(key, finalData);
+        if(finalData && this._writing[key]===1) this.setLocal(key, finalData);   // koi doosra save chal raha ho to use mat dabao
         console.log('Bulk transaction-synced:',key,records.length);
       }
-    }catch(e){ console.log('Bulk sync error:',e); toast('Sync error: '+e.message,'error'); }
-    finally{ this._writing[key] = Math.max(0,(this._writing[key]||1)-1); }
+      return {ok:true};
+    }catch(e){ console.log('Bulk sync error:',e); toast('Sync error: '+e.message,'error'); return {ok:false, error:e.message||String(e)}; }
+    finally{ this._bulkLive[key]=this._bulkLive[key].filter(m=>m!==live); this._writing[key] = Math.max(0,(this._writing[key]||1)-1); }
   },
   load(){
     // 24-Aug-2026 — CRITICAL FIX: this used to call this.set(...), which
@@ -5887,6 +5890,7 @@ function handleLeadsImportFile(input){
 
 async function doLeadsImport(){
   if(!leadsImportData || !leadsImportData.length) return;
+  if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
   const existing=DB.get('leads')||[];
   const existingMobiles=new Set(existing.filter(c=>c.mobile).map(c=>c.mobile.trim()));
 
@@ -5905,7 +5909,7 @@ async function doLeadsImport(){
     added++;
   });
 
-  if(newRecords.length) await DB.setClientsBulk('leads', newRecords);
+  if(newRecords.length) _impCloudSave('leads', newRecords);   // cloud-save background me
   closeModal('leadsImportModal');
   toast(`${added} leads imported${skipped?`, ${skipped} skipped (duplicate mobile)`:''}`,'success');
   renderLeadsTable();
@@ -11133,7 +11137,7 @@ async function sqArchiveRows(rows, replaceDates){
   const months=Object.keys(byMonth); if(!months.length) return;
   await fdb.runTransaction(async tx=>{
     const idxDoc=await tx.get(_sqArchIdxRef());               // ALL reads first
-    const docs=[]; for(const m of months) docs.push(await tx.get(_sqArchRef(m)));
+    const docs=await Promise.all(months.map(m=>tx.get(_sqArchRef(m))));   // saath-saath
     const idx=(idxDoc.exists&&idxDoc.data()&&idxDoc.data().data)||{};
     const dates={...(idx.dates||{})};
     const now=new Date().toISOString();
@@ -11430,14 +11434,14 @@ async function sqArchiveDeleteDates(dates){
   const all=(idxDoc.exists&&idxDoc.data()&&idxDoc.data().data&&idxDoc.data().data.dates)||{};
   if(!dates){
     const months=[...new Set(Object.keys(all).map(k=>k.slice(0,7)))];
-    for(const m of months) await _sqArchRef(m).delete();
+    await Promise.all(months.map(m=>_sqArchRef(m).delete()));
     await _sqArchIdxRef().set({data:{dates:{}},updated:new Date().toISOString()});
     return;
   }
   const months=[...new Set(dates.map(d=>d.slice(0,7)))];
   await fdb.runTransaction(async tx=>{
     const idx=await tx.get(_sqArchIdxRef());
-    const docs=[]; for(const m of months) docs.push(await tx.get(_sqArchRef(m)));
+    const docs=await Promise.all(months.map(m=>tx.get(_sqArchRef(m))));   // saath-saath
     const dd={...((idx.exists&&idx.data()&&idx.data().data&&idx.data().data.dates)||{})};
     months.forEach((m,i)=>{
       const d=docs[i];
@@ -14679,7 +14683,7 @@ async function doContactImport(){
     }
   });
 
-  await DB.setClientsBulk('mf_clients', touched);
+  if(touched.length) _impCloudSave('mf_clients', touched);   // cloud-save background me
   closeModal('importModal');
   let cmsg = `✅ Contact info updated! ${updated} updated`;
   if(notFound) cmsg += `, ${notFound} not matched`;
@@ -14709,23 +14713,32 @@ function _impPill(html, bg){
   d.style.cssText='position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:99998;padding:10px 20px;border-radius:24px;color:#fff;font-size:.84rem;font-weight:700;box-shadow:0 6px 22px rgba(0,0,0,.28);max-width:92vw;text-align:center;background:'+bg;
   d.innerHTML=html;
 }
-async function _impCloudSave(key, records, changes){
+// job = cloud me save karne wala kaam ({ok:false,error} ya throw = fail); after = save hone ke baad
+async function _impRun(job, after){
   _impSaving = true;
-  _impPill('☁️ Saving import to cloud… you can keep working, just do not close this page','#0891b2');
+  _impPill('☁️ Saving to cloud… you can keep working, just do not close this page','#0891b2');
   let r;
-  try{ [r] = await Promise.all([DB.setClientsBulk(key, records), changes ? DB.addMfChangeLogBatch(changes) : null]); }
-  catch(e){ r={ok:false, error:e.message||String(e)}; }
+  try{ r = await job(); }catch(e){ console.log('cloud save err',e); r={ok:false, error:e.message||String(e)}; }
   _impSaving = false;
   if(r && r.ok===false){
-    window._impRetry = ()=>_impCloudSave(key, records, changes);
-    _impPill('❌ Import NOT saved to cloud — '+escapeHtml(r.error||'please check your internet')+' &nbsp;<button onclick="_impRetry()" style="border:none;border-radius:12px;padding:4px 14px;font-weight:800;cursor:pointer">🔄 Try again</button>','#b91c1c');
-    return;
+    window._impRetry = ()=>_impRun(job, after);
+    _impPill('❌ NOT saved to cloud — '+escapeHtml(r.error||'please check your internet')+' &nbsp;<button onclick="if(!_impSaving) _impRetry()" style="border:none;border-radius:12px;padding:4px 14px;font-weight:800;cursor:pointer">🔄 Try again</button>','#b91c1c');
+    return false;
   }
   window._impRetry = null;
-  _impPill('✅ Import saved to cloud','#0f7a45');
+  _impPill('✅ Saved to cloud','#0f7a45');
   setTimeout(()=>{ if(!_impSaving && !window._impRetry) _impPill(''); }, 5000);
-  if(key==='mf_clients' && getCurrentPageId()==='mf-clients') renderMfTable();
-  if(key==='eq_clients' && getCurrentPageId()==='eq-clients') renderEqTable();
+  try{ if(after) after(); }catch(e){ console.log(e); }
+  return true;
+}
+function _impCloudSave(key, records, changes, logs){
+  return _impRun(async ()=>{
+    const [r] = await Promise.all([DB.setClientsBulk(key, records), changes ? DB.addMfChangeLogBatch(changes) : null, logs && logs.length ? DB.addActivityLog(logs) : null]);
+    return typeof fdb==='undefined' ? {ok:false, error:'not connected — please check your internet'} : r;
+  }, ()=>{
+    if(key==='mf_clients' && getCurrentPageId()==='mf-clients') renderMfTable();
+    if(key==='eq_clients' && getCurrentPageId()==='eq-clients') renderEqTable();
+  });
 }
 
 async function doImport(){
@@ -16248,6 +16261,7 @@ function showEqBulkBadDobReport(){
 async function doEqBulkUpdate(){
   if(CU.role!=='admin') return;
   if(!eqBulkData || !eqBulkData.length) return;
+  if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
   const existing = DB.get('eq_clients')||[];
   const byCode = {};
   existing.forEach(c=>{ if(c.code) byCode[String(c.code).trim().toUpperCase()] = c; });
@@ -16291,8 +16305,7 @@ async function doEqBulkUpdate(){
     });
   });
 
-  if(touched.length) await DB.setClientsBulk('eq_clients', touched);
-  if(newLogs.length) await DB.addActivityLog(newLogs);
+  if(touched.length) _impCloudSave('eq_clients', touched, null, newLogs);   // cloud-save background me
 
   closeModal('eqBulkModal');
   const parts = [];
@@ -16416,6 +16429,7 @@ function showMfBulkDobBadReport(){
 async function doMfBulkDobUpdate(){
   if(CU.role!=='admin') return;
   if(!mfBulkDobData || !mfBulkDobData.length) return;
+  if(_impSaving){ toast('The last upload is still saving — please wait a few seconds','error'); return; }
   const existing = DB.get('mf_clients')||[];
   const byClientId = {}, byPan = {};
   existing.forEach(c=>{
@@ -16444,8 +16458,7 @@ async function doMfBulkDobUpdate(){
     });
   });
 
-  if(touched.length) await DB.setClientsBulk('mf_clients', touched);
-  if(newLogs.length) await DB.addActivityLog(newLogs);
+  if(touched.length) _impCloudSave('mf_clients', touched, null, newLogs);   // cloud-save background me
 
   closeModal('mfBulkDobModal');
   let msg = `✅ Bulk DOB Update done! ${updated} investor(s) updated`;
