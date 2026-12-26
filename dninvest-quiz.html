@@ -99,7 +99,7 @@ input,select,textarea,button{font-family:inherit}
                 <input type="checkbox" id="quiz-require-mobile" onchange="QUIZ.toggleRequireMobile()"> 📱 Require Mobile Number To Join (So You Can Identify The Winner)
               </label>
               <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;margin-bottom:8px;cursor:pointer">
-                <input type="checkbox" id="quiz-winner-lock" onchange="QUIZ.toggleWinnerLock()"> 🔒 One Prize Per Person (A Winner Cannot Win Again In This Quiz)
+                <input type="checkbox" id="quiz-winner-lock" onchange="QUIZ.toggleWinnerLock()"> 🔒 One Prize Per Person (A Winner Can Keep Playing But Cannot Win Again)
               </label>
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <input type="text" id="quiz-join-link" readonly style="flex:1;min-width:180px;padding:6px 8px;font-size:.78rem;border:1px solid var(--border);border-radius:6px;background:var(--bg)">
@@ -1401,7 +1401,7 @@ window.QUIZ = (function(){
         winner = rows.length?rows[0]:null;
       }
       results=results.slice(0,150);
-      lockedRows.forEach(function(r){ results.push({id:r.playerId,name:r.name,correct:(host.type==='mcq'?r.answer===host.correctIndex:null),rank:null,ms:msOf(r),locked:true}); });
+      lockedRows.forEach(function(r){ results.push({id:r.playerId,name:r.name,correct:(host.type==='mcq'?r.answer===host.correctIndex:null),rank:null,ms:msOf(r),guess:(host.type==='guess'?r.answer:null),locked:true}); });
       var winMs = winner ? msOf(winner) : null;
       var wl=lockEntries(liveD).filter(function(e){ return (e.q||0)!==host.qIndex; });
       if(winner) wl.push({id:winner.playerId, name:winner.name||'', q:host.qIndex});
@@ -1626,17 +1626,22 @@ window.QUIZ = (function(){
     }
   }
 
-  function lockedCard(d, showWinner){
-    return '<div class="qp-pop qp-winbg" style="border-radius:24px;padding:32px 20px;text-align:center;box-shadow:0 8px 28px rgba(251,191,36,.4)">'
-      + '<div style="font-size:3.4rem;line-height:1">🏆🔒</div>'
-      + '<div style="font-size:1.4rem;font-weight:900;color:#3b1d00;margin-top:12px">Well Done, '+esc(player.name)+'!</div>'
-      + '<div style="font-size:1.05rem;font-weight:800;color:#3b1d00;margin-top:8px">Your Turn Is Over — Now Let Others Win 😊</div>'
-      + '<div style="font-size:1.05rem;font-weight:800;color:#3b1d00;margin-top:6px">आपकी बारी हो चुकी है — अब दूसरों को मौका दें</div>'
-      + (showWinner && d.winnerName ? '<div style="font-size:1.1rem;font-weight:900;color:#3b1d00;margin-top:18px">🏆 Winner: '+esc(d.winnerName)+'</div>' : '') + '</div>';
+  // Pehle jeet chuka khiladi khelta rahe — sahi / galat dikhe, par winner / rank nahi (26-Dec-2026, Dilip)
+  function lockedCard(d, me){
+    var L=function(sz,w,mt,t){ return '<div style="font-size:'+sz+'rem;font-weight:'+w+';color:#fff;margin-top:'+mt+'px">'+t+'</div>'; };
+    var isG=d.type==='guess', ok=me.correct===true, bad=me.correct===false;
+    return '<div class="qp-pop '+(bad?'qp-card-wrong':'qp-card-good')+'">'
+      + '<div style="font-size:3rem;line-height:1">'+(ok?'✅':(bad?'❌':(isG?'🎯':'🔔')))+'</div>'
+      + L(1.5,900,8, ok?'Correct Answer!':(bad?'Wrong Answer':(isG?'Your Guess: '+esc(String(me.guess==null?'-':me.guess)):'You Buzzed!')))
+      + (bad && d.revealIndex!=null && d.options && d.options[d.revealIndex]!=null ? L(1,700,12,'Correct Answer:')+'<div style="font-size:1.2rem;font-weight:900;color:#fff;margin-top:4px;white-space:pre-line">'+esc(d.options[d.revealIndex])+'</div>' : '')
+      + (isG && d.actualValue!=null ? L(1,700,8,'Actual Value: '+esc(String(d.actualValue))) : '')
+      + (me.ms!=null ? L(.85,700,8,'⏱️ Your Time: '+(me.ms/1000).toFixed(2)+'s') : '')
+      + L(1.1,800,16, d.winnerName?'🏆 Winner: '+esc(d.winnerName):'No Winner This Time')
+      + L(.95,700,14,'You Have Already Won, So This Prize Goes To Someone Else 😊')
+      + L(.95,700,4,'आप पहले जीत चुके हैं, इसलिए यह इनाम दूसरों के लिए है') + '</div>';
   }
 
   function renderLiveQuestion(d){
-    if(isLockedIn(d, player.id)){ C().innerHTML=lockedCard(d,false); return; }
     if(player.answered){
       var lockedMsg = (d.type==='guess' && player.lastGuess!=null)
         ? '✅ Your Guess Is Locked In!<br><br><span style="font-size:1.4rem;font-weight:900">🎯 '+esc(String(player.lastGuess))+'</span><br><br>Waiting For The Result…'
@@ -1648,6 +1653,7 @@ window.QUIZ = (function(){
     // wahi sawaal pehle se khula hai to dobara mat banao — warna likha hua guess mit jaata tha
     var liveKey=(d.sessionId||'')+'|'+d.qIndex+'|'+d.startedAt, open=document.getElementById('qp-live');
     if(open && open.getAttribute('data-k')===liveKey) return;
+    if(isLockedIn(d, player.id)) prize='<div style="text-align:center;background:rgba(251,191,36,.16);border:1px solid rgba(251,191,36,.5);color:#fde68a;border-radius:12px;padding:8px 12px;font-size:.85rem;font-weight:800;margin-bottom:10px">🏆 You Have Already Won — Play For Fun!<br>आप जीत चुके हैं, अब मज़े के लिए खेलें</div>';
     var html='<div class="qp-pop" id="qp-live" data-k="'+esc(liveKey)+'">'+prize
       + '<div class="qp-qcard">'
       + '<div style="text-align:center"><span class="qp-badge">🧠 QUESTION</span></div>'
@@ -1717,7 +1723,7 @@ window.QUIZ = (function(){
     var winGuessLine = (isGuess && d.winnerGuess!=null) ? '<div style="font-size:.9rem;font-weight:700;color:#e2e8f0;margin-top:2px;opacity:.85">🏆 Winning Guess: '+esc(String(d.winnerGuess))+'</div>' : '';
     var tieNote = (isGuess && d.winnerTie) ? '<div style="font-size:.82rem;font-weight:700;color:#fde68a;margin-top:6px;opacity:.95">⏱️ Same Guess — Winner Decided By Submission Time</div>' : '';
 
-    if((me && me.locked) || (!me && isLockedIn(d, player.id))){ C().innerHTML=lockedCard(d,true); return; }
+    if(me && me.locked){ C().innerHTML=lockedCard(d,me); return; }
 
     // Didn't answer at all
     if(!me){
