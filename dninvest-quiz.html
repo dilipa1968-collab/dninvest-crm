@@ -98,12 +98,16 @@ input,select,textarea,button{font-family:inherit}
               <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;margin-bottom:8px;cursor:pointer">
                 <input type="checkbox" id="quiz-require-mobile" onchange="QUIZ.toggleRequireMobile()"> 📱 Require Mobile Number To Join (So You Can Identify The Winner)
               </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;margin-bottom:8px;cursor:pointer">
+                <input type="checkbox" id="quiz-winner-lock" onchange="QUIZ.toggleWinnerLock()"> 🔒 One Prize Per Person (A Winner Cannot Win Again In This Quiz)
+              </label>
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <input type="text" id="quiz-join-link" readonly style="flex:1;min-width:180px;padding:6px 8px;font-size:.78rem;border:1px solid var(--border);border-radius:6px;background:var(--bg)">
                 <button class="btn btn-outline" style="padding:6px 10px;font-size:.78rem" onclick="QUIZ.copyLink()">📋 Copy</button>
               </div>
               <div style="margin-top:10px;font-size:.82rem">👥 Joined Players: <b id="quiz-player-count" style="color:var(--teal)">0</b></div>
-              <div id="quiz-player-names" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"></div>
+              <div id="quiz-player-names" onclick="QUIZ.playerLockClick(event)" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"></div>
+              <div id="quiz-lock-hint" style="display:none;font-size:.72rem;color:var(--gray);margin-top:5px">🏆 = already won. Tap 🔒 / 🔓 on a name to lock or unlock that person yourself. "Reset / New Quiz" clears all locks.</div>
               <div style="margin-top:10px"><button class="btn btn-teal" style="padding:8px 14px;font-size:.85rem" onclick="QUIZ.openScreen()">🖥️ Open Big Screen (LCD)</button></div>
               <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
                 <label style="font-size:.82rem;font-weight:700;display:block;margin-bottom:5px">🖥️ Title (name shown at the top — players’ phones and big screen)</label>
@@ -642,6 +646,49 @@ window.QUIZ = (function(){
     catch(e){ alert('Update Failed: '+(e&&e.message||e)); if(cb) cb.checked=!next; }
   }
 
+  // ── 🔒 Ek vyakti = ek prize (26-Dec-2026, Dilip) ──────────────────────────
+  // live doc me: winnerLock (chalu/band) + lockedWinners [{id,name,q}] — q = jis sawaal me jeeta,
+  // 0 = host ne khud lock kiya. Winner hamesha yaad rakhe jaate hain, isliye beech quiz me option
+  // chalu karne par bhi pehle ke winner lock ho jaate hain. Reset / New Quiz par list khaali.
+  function lockEntries(d){ return (d && Array.isArray(d.lockedWinners)) ? d.lockedWinners : []; }
+  // isi sawaal ki apni jeet ginti me nahi (Reveal dobara dabane par wahi winner rahe)
+  function isLockedIn(d, id){ return !!(d && d.winnerLock===true) && lockEntries(d).some(function(e){ return e.id===id && (e.q||0)!==(d.qIndex||0); }); }
+  // Host ke liye: id ke saath mobile bhi milaao (dusre browser / phone se dobara join kiya ho)
+  async function lockChecker(d){
+    if(!(d && d.winnerLock===true)) return function(){ return false; };
+    var mobs={}, dig=function(m){ var x=String(m||'').replace(/\D/g,'').slice(-10); return x.length===10?x:''; };
+    (await PLAYERS().get()).forEach(function(doc){ var p=doc.data()||{}, m=dig(p.mobile); if(m && (p.sessionId||'')===host.sessionId && isLockedIn(d,doc.id)) mobs[m]=1; });
+    return function(r){ var m=dig(r.mobile); return isLockedIn(d,r.playerId) || !!(m && mobs[m]); };
+  }
+  async function toggleWinnerLock(){
+    var cb=document.getElementById('quiz-winner-lock'), next=!!(cb && cb.checked);
+    await window.waitForFdb(8000);
+    try{ if(!window.fdb) throw new Error('Not Connected'); await DOC().set({ winnerLock:next }, {merge:true}); }
+    catch(e){ alert('Update Failed: '+(e&&e.message||e)); if(cb) cb.checked=!next; }
+  }
+  async function playerLockClick(ev){
+    var b=ev.target.closest ? ev.target.closest('[data-lock]') : null; if(!b) return;
+    var id=b.getAttribute('data-lock'), nm=b.getAttribute('data-name')||'';
+    try{
+      var list=lockEntries((await DOC().get()).data()), was=list.some(function(e){ return e.id===id; });
+      if(was && !confirm('Unlock '+nm+'? They Will Be Able To Win Again.')) return;
+      await DOC().set({ lockedWinners: was ? list.filter(function(e){ return e.id!==id; }) : list.concat([{id:id, name:nm, q:0}]) }, {merge:true});
+    }catch(e){ alert('Update Failed: '+(e&&e.message||e)); }
+  }
+  function renderPlayerChips(){
+    var nb=document.getElementById('quiz-player-names'); if(!nb) return;
+    var d=host.liveDoc||{}, on=d.winnerLock===true;
+    var cb=document.getElementById('quiz-winner-lock'); if(cb) cb.checked=on;
+    var hint=document.getElementById('quiz-lock-hint'); if(hint) hint.style.display=on?'':'none';
+    nb.innerHTML=(host.playerList||[]).map(function(p){
+      var mine=lockEntries(d).filter(function(e){ return e.id===p.id; }), wins=mine.filter(function(e){ return e.q; }).map(function(e){ return 'Q'+e.q; });
+      var lk=on && mine.length>0;
+      return '<span style="display:inline-flex;align-items:center;gap:6px;background:'+(lk?'#fef3c7':'var(--teal2,#e0f7fc)')+';color:'+(lk?'#92400e':'var(--teal)')+';padding:2px 10px;border-radius:12px;font-size:.75rem;font-weight:700">'
+        +(wins.length?'🏆 '+wins.join(', ')+' · ':'')+esc(p.name||'(no name)')+(p.mobile?' · 📱'+esc(p.mobile):'')
+        +(on?'<button type="button" data-lock="'+esc(p.id)+'" data-name="'+esc(p.name)+'" title="'+(lk?'Locked — tap to unlock':'Tap to lock')+'" style="border:none;background:none;cursor:pointer;font-size:.9rem;padding:2px">'+(lk?'🔒':'🔓')+'</button>':'')+'</span>';
+    }).join('');
+  }
+
   function attachHostListeners(){
     if(host.unsubPlayers) host.unsubPlayers();
     if(host.unsubResp) host.unsubResp();
@@ -656,6 +703,7 @@ window.QUIZ = (function(){
     }, function(){});
     host.unsubDoc = DOC().onSnapshot(function(doc){
       var d=doc.data()||{};
+      host.liveDoc=d; renderPlayerChips();
       host.liveSessionId = d.sessionId || host.liveSessionId;
       if(d.qIndex!=null) host.liveQIndex = d.qIndex;
       var el=document.getElementById('quiz-conn');
@@ -669,16 +717,11 @@ window.QUIZ = (function(){
       if(host.lastRespSnap) renderHostResults(host.lastRespSnap);  // re-filter with the live question
     }, function(){});
     host.unsubPlayers = PLAYERS().onSnapshot(function(snap){
-      var n=0; var names=[];
-      snap.forEach(function(doc){ var p=doc.data(); if((p.sessionId||'')===host.sessionId){ n++; names.push((p.name||'(no name)')+(p.mobile?' · 📱'+p.mobile:'')); } });
+      var n=0; var list=[];
+      snap.forEach(function(doc){ var p=doc.data(); if((p.sessionId||'')===host.sessionId){ n++; list.push({id:doc.id, name:p.name||'', mobile:p.mobile||''}); } });
       var el=document.getElementById('quiz-player-count'); if(el) el.textContent=n;
       var el2=document.getElementById('quiz-player-count-2'); if(el2) el2.textContent=n;
-      var nb=document.getElementById('quiz-player-names');
-      if(nb){
-        nb.innerHTML = names.map(function(nm){
-          return '<span style="background:var(--teal2,#e0f7fc);color:var(--teal);padding:2px 10px;border-radius:12px;font-size:.75rem;font-weight:700">'+esc(nm)+'</span>';
-        }).join('');
-      }
+      host.playerList=list; renderPlayerChips();
     }, function(){});
     host.unsubResp = RESPONSES().onSnapshot(function(snap){
       host.lastRespSnap = snap;
@@ -775,11 +818,12 @@ window.QUIZ = (function(){
       rows.sort(function(a,b){
         var ac=a.correct===true, bc=b.correct===true;
         if(ac!==bc) return ac?-1:1;                 // correct block first
+        if(!!a.locked!==!!b.locked) return a.locked?1:-1;   // pehle jeet chuke log neeche
         var am=(a.ms!=null?a.ms:Infinity), bm=(b.ms!=null?b.ms:Infinity);
         return am-bm;                               // faster first
       });
       var firstCorrect=-1;
-      for(var fi=0;fi<rows.length;fi++){ if(rows[fi].correct===true){ firstCorrect=fi; break; } }
+      for(var fi=0;fi<rows.length;fi++){ if(rows[fi].correct===true && !rows[fi].locked){ firstCorrect=fi; break; } }
 
       rows.forEach(function(r,idx){
         var isC=r.correct===true, isW=r.correct===false;
@@ -890,6 +934,7 @@ window.QUIZ = (function(){
     var rows=(e.rows||[]).slice().sort(function(a,b){
       var ac=a.correct===true, bc=b.correct===true;
       if(ac!==bc) return ac?-1:1;
+      if(!!a.locked!==!!b.locked) return a.locked?1:-1;
       var am=(a.ms!=null?a.ms:Infinity), bm=(b.ms!=null?b.ms:Infinity);
       return am-bm;
     });
@@ -924,7 +969,7 @@ window.QUIZ = (function(){
       var isC=r.correct===true, isW=r.correct===false;
       var bg = isC?'#ECFDF3':(isW?'#FEF2F2':'#EEF2F7');
       var bar= isC?'#16A34A':(isW?'#DC2626':pal.bar);
-      var isWinner=(i===0 && isC);
+      var isWinner=(i===0 && isC && !r.locked);
       g.fillStyle=bg; _rr(g,40,y,W-80,rowH-16,18); g.fill();
       g.fillStyle=bar; _rr(g,40,y,14,rowH-16,7); g.fill();
       // rank badge (medal for correct top3)
@@ -1071,7 +1116,7 @@ window.QUIZ = (function(){
       html+='<div style="display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:'+(i===0?'#fef9c3':'#fff')+'">'
           + '<span style="font-weight:700;width:20px">'+(i+1)+'</span>'
           + '<span style="flex:1;font-weight:600">'+esc(r.name)+'</span>'
-          + mobStr + tstr + badge + '</div>';
+          + (isLockedIn(host.liveDoc,r.playerId)?'<span style="font-size:.7rem;color:#92400e;font-weight:700">🔒 Already Won</span>':'') + mobStr + tstr + badge + '</div>';
     });
     html+='</div>';
     box.innerHTML=html;
@@ -1089,17 +1134,19 @@ window.QUIZ = (function(){
       rows.sort(function(a,b){ var ta=a.at&&a.at.toMillis?a.at.toMillis():Infinity; var tb=b.at&&b.at.toMillis?b.at.toMillis():Infinity; return ta-tb; });
       function _ms(r){ return (r.at&&r.at.toMillis&&host.startedAtServerMs)?Math.max(0,r.at.toMillis()-host.startedAtServerMs):null; }
       var live={}; try{ live=(await DOC().get()).data()||{}; }catch(e){}
+      var locked=await lockChecker(live);
       var logRows=rows.map(function(r){
         var isCorrect=(host.type==='mcq')?(r.answer===host.correctIndex):null;
         var ansLetter=(host.type==='mcq'&&typeof r.answer==='number')?String.fromCharCode(65+r.answer):(r.answer==='buzz'?'BUZZ':String(r.answer==null?'':r.answer));
-        return { name:r.name||'', mobile:r.mobile||'', answer:ansLetter, correct:isCorrect, ms:_ms(r) };
+        return { name:r.name||'', mobile:r.mobile||'', answer:ansLetter, correct:isCorrect, ms:_ms(r), locked:locked(r) };
       });
-      var firstWinner;
-      if(host.type==='guess'){
+      var firstWinner, rec=lockEntries(live).filter(function(e){ return e.q===host.qIndex; })[0];
+      if(rec){ firstWinner=rec.name||''; }          // Reveal me jo winner bana wahi likho
+      else if(host.type==='guess'){
         // use the already-computed reveal winner (closest guess), not just the first responder
         firstWinner = live.winnerName || '';
       } else {
-        firstWinner=''; for(var i=0;i<logRows.length;i++){ if(host.type!=='mcq' || logRows[i].correct===true){ firstWinner=logRows[i].name; break; } }
+        firstWinner=''; for(var i=0;i<logRows.length;i++){ if(!logRows[i].locked && (host.type!=='mcq' || logRows[i].correct===true)){ firstWinner=logRows[i].name; break; } }
       }
       await RESULTSLOG().doc(host.sessionId+'_q'+host.qIndex).set({
         qIndex:host.qIndex, sessionId:host.sessionId,
@@ -1322,6 +1369,10 @@ window.QUIZ = (function(){
       var snap=await RESPONSES().orderBy('at').get();
       var rows=[];
       snap.forEach(function(doc){ var r=doc.data(); if((r.sessionId||'')===host.sessionId && (r.qIndex||0)===host.qIndex) rows.push(r); });
+      // 🔒 pehle jeet chuke log is baar ke winner / rank me nahi
+      var liveD=(await DOC().get()).data()||{};
+      var lockedFn=await lockChecker(liveD), allCount=rows.length, lockedRows=rows.filter(lockedFn);
+      rows=rows.filter(function(r){ return !lockedFn(r); });
       var winner=null;
       var results=[];
       function msOf(r){ return (r.at&&r.at.toMillis&&host.startedAtServerMs)?Math.max(0,r.at.toMillis()-host.startedAtServerMs):null; }
@@ -1349,9 +1400,13 @@ window.QUIZ = (function(){
         rows.forEach(function(r,i){ results.push({id:r.playerId,name:r.name,correct:null,rank:i+1,ms:msOf(r)}); });
         winner = rows.length?rows[0]:null;
       }
+      results=results.slice(0,150);
+      lockedRows.forEach(function(r){ results.push({id:r.playerId,name:r.name,correct:(host.type==='mcq'?r.answer===host.correctIndex:null),rank:null,ms:msOf(r),locked:true}); });
       var winMs = winner ? msOf(winner) : null;
+      var wl=lockEntries(liveD).filter(function(e){ return (e.q||0)!==host.qIndex; });
+      if(winner) wl.push({id:winner.playerId, name:winner.name||'', q:host.qIndex});
       await DOC().set({
-        state:'reveal',
+        state:'reveal', lockedWinners:wl,
         revealIndex:(host.type==='mcq'?host.correctIndex:null),
         winnerName:(winner?winner.name:null),
         winnerMs:winMs,
@@ -1359,16 +1414,16 @@ window.QUIZ = (function(){
         actualValue:(host.type==='guess'?actualValue:null),
         winnerGuess:(host.type==='guess'&&winner?winner.answer:null),
         winnerTie:(host.type==='guess'?!!wasTie:null),
-        results:results.slice(0,150)
+        results:results
       }, {merge:true});
       saveCurrentResults(); // persist this revealed question's results
       var st=document.getElementById('quiz-live-status');
       var tt = (winMs!=null) ? ' — ⏱️ '+(winMs/1000).toFixed(2)+'s' : '';
-      var cnt = ' · '+rows.length+' response'+(rows.length===1?'':'s');
+      var cnt = ' · '+allCount+' response'+(allCount===1?'':'s')+(lockedRows.length?' · 🔒 '+lockedRows.length+' already won (not counted)':'');
       var kindTxt = host.type==='mcq' ? ' (First Correct Answer)' : (host.type==='guess' ? ' (Closest Guess: '+(winner?winner.answer:'')+' vs Actual '+actualValue+')' : ' (First To Buzz)');
       if(st) st.innerHTML = winner
         ? '🏆 Winner: <b style="color:var(--teal)">'+esc(winner.name)+'</b>'+kindTxt+tt+cnt
-        : (rows.length? 'No Valid Responses — '+rows.length+' Response'+(rows.length===1?'':'s')+' Received.' : 'No Responses Received. Ask Players To Answer Before Reveal.');
+        : (allCount? 'No Winner — '+allCount+' Response'+(allCount===1?'':'s')+' Received'+(lockedRows.length?', 🔒 '+lockedRows.length+' From Earlier Winners (Not Counted)':'')+'.' : 'No Responses Received. Ask Players To Answer Before Reveal.');
     }catch(e){ alert('Reveal Fail: '+e.message); }
   }
 
@@ -1381,7 +1436,7 @@ window.QUIZ = (function(){
       var rs=await RESPONSES().get(); var b2=window.fdb.batch(); rs.forEach(function(d){ b2.delete(d.ref); }); await b2.commit();
     }catch(e){}
     host.sessionId='s'+Date.now(); host.qIndex=0;
-    try{ await DOC().set({ state:'lobby', type:'mcq', qIndex:0, sessionId:host.sessionId, question:null, options:[], winnerName:null, winnerMs:null, winnerPts:null, actualValue:null, winnerGuess:null, winnerTie:null, revealIndex:null, results:[] }, {merge:true}); }catch(e){}
+    try{ await DOC().set({ lockedWinners:[], state:'lobby', type:'mcq', qIndex:0, sessionId:host.sessionId, question:null, options:[], winnerName:null, winnerMs:null, winnerPts:null, actualValue:null, winnerGuess:null, winnerTie:null, revealIndex:null, results:[] }, {merge:true}); }catch(e){}
     attachHostListeners();
     var st=document.getElementById('quiz-live-status'); if(st) st.textContent='New Quiz Ready. Ask Players To Join.';
     var box=document.getElementById('quiz-results'); if(box) box.innerHTML='';
@@ -1571,7 +1626,17 @@ window.QUIZ = (function(){
     }
   }
 
+  function lockedCard(d, showWinner){
+    return '<div class="qp-pop qp-winbg" style="border-radius:24px;padding:32px 20px;text-align:center;box-shadow:0 8px 28px rgba(251,191,36,.4)">'
+      + '<div style="font-size:3.4rem;line-height:1">🏆🔒</div>'
+      + '<div style="font-size:1.4rem;font-weight:900;color:#3b1d00;margin-top:12px">Well Done, '+esc(player.name)+'!</div>'
+      + '<div style="font-size:1.05rem;font-weight:800;color:#3b1d00;margin-top:8px">Your Turn Is Over — Now Let Others Win 😊</div>'
+      + '<div style="font-size:1.05rem;font-weight:800;color:#3b1d00;margin-top:6px">आपकी बारी हो चुकी है — अब दूसरों को मौका दें</div>'
+      + (showWinner && d.winnerName ? '<div style="font-size:1.1rem;font-weight:900;color:#3b1d00;margin-top:18px">🏆 Winner: '+esc(d.winnerName)+'</div>' : '') + '</div>';
+  }
+
   function renderLiveQuestion(d){
+    if(isLockedIn(d, player.id)){ C().innerHTML=lockedCard(d,false); return; }
     if(player.answered){
       var lockedMsg = (d.type==='guess' && player.lastGuess!=null)
         ? '✅ Your Guess Is Locked In!<br><br><span style="font-size:1.4rem;font-weight:900">🎯 '+esc(String(player.lastGuess))+'</span><br><br>Waiting For The Result…'
@@ -1580,7 +1645,10 @@ window.QUIZ = (function(){
       return;
     }
     var prize = d.prize ? '<div style="text-align:center;color:#fbbf24;font-size:.85rem;font-weight:800;margin-bottom:10px">🎁 Prize: '+esc(d.prize)+'</div>' : '';
-    var html='<div class="qp-pop">'+prize
+    // wahi sawaal pehle se khula hai to dobara mat banao — warna likha hua guess mit jaata tha
+    var liveKey=(d.sessionId||'')+'|'+d.qIndex+'|'+d.startedAt, open=document.getElementById('qp-live');
+    if(open && open.getAttribute('data-k')===liveKey) return;
+    var html='<div class="qp-pop" id="qp-live" data-k="'+esc(liveKey)+'">'+prize
       + '<div class="qp-qcard">'
       + '<div style="text-align:center"><span class="qp-badge">🧠 QUESTION</span></div>'
       + '<div style="font-size:1.25rem;font-weight:800;text-align:center;line-height:1.35;color:#fff;white-space:pre-line">'+esc(d.question)+'</div></div>';
@@ -1648,6 +1716,8 @@ window.QUIZ = (function(){
     var actualLine = (isGuess && d.actualValue!=null) ? '<div style="font-size:1rem;font-weight:700;color:#fff;margin-top:8px;opacity:.9">Actual Value: <b>'+esc(String(d.actualValue))+'</b></div>' : '';
     var winGuessLine = (isGuess && d.winnerGuess!=null) ? '<div style="font-size:.9rem;font-weight:700;color:#e2e8f0;margin-top:2px;opacity:.85">🏆 Winning Guess: '+esc(String(d.winnerGuess))+'</div>' : '';
     var tieNote = (isGuess && d.winnerTie) ? '<div style="font-size:.82rem;font-weight:700;color:#fde68a;margin-top:6px;opacity:.95">⏱️ Same Guess — Winner Decided By Submission Time</div>' : '';
+
+    if((me && me.locked) || (!me && isLockedIn(d, player.id))){ C().innerHTML=lockedCard(d,true); return; }
 
     // Didn't answer at all
     if(!me){
@@ -2106,7 +2176,7 @@ window.QUIZ = (function(){
     isPlayMode:isPlayMode, isScreenMode:isScreenMode, openScreen:openScreen, boot:boot,
     hostInit:hostInit, bankTypeChange:bankTypeChange, setAllTypes:setAllTypes, saveBank:saveBank, clearBank:clearBank, loadMfBank:loadMfBank, loadShareBank:loadShareBank, loadFilmiBank:loadFilmiBank, loadCustomBank:loadCustomBank, uploadBankExcel:uploadBankExcel, deleteCustomBank:deleteCustomBank, deleteFilmiButton:deleteFilmiButton, pushQuestion:pushQuestion,
     closeQuestion:closeQuestion, reveal:reveal, exportResults:exportResults, resultImage:resultImage, deleteResultsLog:deleteResultsLog, clearResults:clearResults, newSession:newSession, copyLink:copyLink,
-    toggleLink:toggleLink, initLinkControl:initLinkControl, toggleRequireMobile:toggleRequireMobile, saveScreenTitle:saveScreenTitle
+    toggleLink:toggleLink, initLinkControl:initLinkControl, toggleRequireMobile:toggleRequireMobile, toggleWinnerLock:toggleWinnerLock, playerLockClick:playerLockClick, saveScreenTitle:saveScreenTitle
   };
 })();
 
