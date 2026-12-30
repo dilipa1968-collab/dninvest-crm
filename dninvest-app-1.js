@@ -1609,11 +1609,70 @@ async function doLogin(){
     // so RMs don't need to open the HR Portal separately just to be marked present.
     // Started BEFORE initApp() so it isn't queued behind the heavy data sync,
     // and uses the login-click time (not the time the write finally happens).
-    if(user.role!=='admin'){ recordHrAttendanceOnCrmLogin(user, loginClickAt); startCrmHeartbeat(user); }
+    if(user.role!=='admin'){ recordHrAttendanceOnCrmLogin(user, loginClickAt); startCrmHeartbeat(user); recordRmLogin(user, loginClickAt); }
     initApp();
   } else {
     document.getElementById('lerr').style.display='block';
   }
+}
+
+// ── RM LOGIN → ADMIN NOTIFICATION (30-Dec-2026, Dilip) ──────────────────────
+// RM jab username/password daal kar login kare tabhi entry banti hai — 30-min auto
+// reload / page refresh par nahi. Storage: crm_data/rm_logins {data:[{id,name,role,at}]}
+// (pichhle 7 din). Admin ka CRM jahan bhi khula ho wahan turant popup + browser notification.
+async function recordRmLogin(user, at){
+  const rec={id:uid(), name:user.name||user.username||'', role:user.role||'rm', at};
+  for(let i=0;i<3;i++){
+    try{
+      if(!(await window.waitForFdb(8000))) continue;
+      const ref=fdb.collection('crm_data').doc('rm_logins');
+      await fdb.runTransaction(async tx=>{
+        const d=await tx.get(ref), old=(d.exists && d.data() && Array.isArray(d.data().data))?d.data().data:[];
+        const keep=old.filter(x=>x.id!==rec.id && x.at>Date.now()-7*864e5).slice(-300);
+        tx.set(ref,{data:[...keep,rec], updated:new Date().toISOString()});
+      });
+      return;
+    }catch(e){ console.log('RM login note failed', e); await new Promise(r=>setTimeout(r,4000)); }
+  }
+}
+let _rmLoginUnsub=null, _rmLogins=[];
+const _loginT=at=>new Date(at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+function startRmLoginWatch(){
+  if(_rmLoginUnsub){ _rmLoginUnsub(); _rmLoginUnsub=null; }
+  if(!CU || CU.role!=='admin' || typeof fdb==='undefined') return;
+  const KEY='dninvest_rmlogin_seen';
+  _rmLoginUnsub=fdb.collection('crm_data').doc('rm_logins').onSnapshot(doc=>{
+    if(!CU || CU.role!=='admin') return;
+    _rmLogins=(doc.exists && doc.data() && Array.isArray(doc.data().data))?doc.data().data:[];
+    let seen=[]; try{ seen=JSON.parse(localStorage.getItem(KEY)||'[]'); }catch(e){}
+    const day0=new Date(); day0.setHours(0,0,0,0);
+    const fresh=_rmLogins.filter(x=>x.at>=day0.getTime() && !seen.includes(x.id)).sort((a,b)=>a.at-b.at);
+    if(!fresh.length) return;
+    lsSet(KEY, JSON.stringify(_rmLogins.map(x=>x.id)));
+    showRmLoginCard(fresh);
+    sendBrowserNotif(fresh.length===1?'🟢 '+fresh[0].name+' logged in':'🟢 '+fresh.length+' logins today',
+      fresh.length===1?'CRM login at '+_loginT(fresh[0].at):fresh.map(x=>x.name+' '+_loginT(x.at)).join(', '), null, 'dn-login-'+fresh[fresh.length-1].id);
+  }, e=>console.log('rm_logins watch failed', e));
+}
+function showRmLoginCard(list){
+  let box=document.getElementById('rmLoginBox');
+  if(!box){ box=document.createElement('div'); box.id='rmLoginBox'; box.style.cssText='position:fixed;top:60px;right:16px;z-index:100000;display:flex;flex-direction:column;gap:8px;width:min(290px,calc(100vw - 32px))'; document.body.appendChild(box); }
+  const c=document.createElement('div');
+  c.style.cssText='background:#fff;border-left:5px solid #16a34a;border-radius:10px;box-shadow:0 8px 28px rgba(10,20,50,.25);padding:11px 13px;font-size:.84rem;color:#0f1f3d;max-height:60vh;overflow:auto';
+  c.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>🟢 '+(list.length===1?'RM Login':list.length+' logins today')+'</b><button type="button" aria-label="Close" style="border:0;background:none;font-size:1.1rem;cursor:pointer;color:#5d6e8a;padding:0 4px">×</button></div>'
+    +list.map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;margin-top:5px"><span style="font-weight:600">'+escapeHtml(x.name)+'</span><span style="color:#5d6e8a;white-space:nowrap">'+_loginT(x.at)+'</span></div>').join('');
+  c.querySelector('button').onclick=()=>c.remove();
+  box.appendChild(c);
+  // Admin doosre tab me ho to card tab tak ruke jab tak wo CRM par wapas na aaye
+  const arm=()=>setTimeout(()=>c.remove(), 20000);
+  if(document.visibilityState==='visible') arm();
+  else document.addEventListener('visibilitychange', function v(){ if(document.visibilityState==='visible'){ document.removeEventListener('visibilitychange',v); arm(); } });
+}
+function openRmLogins(){
+  if(!CU || CU.role!=='admin') return;
+  const rows=_rmLogins.slice().sort((a,b)=>b.at-a.at).map(x=>[new Date(x.at).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}), _loginT(x.at), escapeHtml(x.name)]);
+  if(!rows.length){ toast('No logins recorded yet','error'); return; }
+  showReport('🟢 RM Logins — last 7 days',['Date','Time','Name'],rows);
 }
 
 // Checks the shared access-control document (managed from the HR Portal's
@@ -2753,6 +2812,7 @@ DB.syncFromFirebase().then(()=>{
   if(dupNav) dupNav.style.display=CU.role==='admin'?'flex':'none';
   const rmBackupNav=document.getElementById('nav-rm-backup');
   if(rmBackupNav) rmBackupNav.style.display=CU.role==='admin'?'flex':'none';   // 30-Dec-2026: full backup me saara client data hota hai — sirf Admin
+  try{ startRmLoginWatch(); }catch(e){ console.log(e); }   // RM login → Admin ko notification
   document.body.classList.toggle('no-cx', CU.role!=='admin');   // contact wale Export button RM ko na dikhen
   const sqHistNav=document.getElementById('nav-sq-histclr');            // Clear SQ History — sirf Admin
   if(sqHistNav) sqHistNav.style.display=(CU.role==='admin')?'flex':'none';
@@ -12824,14 +12884,14 @@ function requestNotifPermission(){
   }
 }
 
-function sendBrowserNotif(title, body, iconUrl){
+function sendBrowserNotif(title, body, iconUrl, tag){
   if(!('Notification' in window)) return;
   if(Notification.permission !== 'granted') return;
   try {
     const n = new Notification(title, {
       body: body || '',
       icon: iconUrl || '/favicon.ico',
-      tag: 'dninvest-ann',
+      tag: tag || 'dninvest-ann',
       renotify: true
     });
     n.onclick = function(){ window.focus(); n.close(); };
