@@ -2752,7 +2752,8 @@ DB.syncFromFirebase().then(()=>{
   const dupNav=document.getElementById('nav-duplicates');
   if(dupNav) dupNav.style.display=CU.role==='admin'?'flex':'none';
   const rmBackupNav=document.getElementById('nav-rm-backup');
-  if(rmBackupNav) rmBackupNav.style.display=(CU.role==='admin'||CU.backup_access)?'flex':'none';
+  if(rmBackupNav) rmBackupNav.style.display=CU.role==='admin'?'flex':'none';   // 30-Dec-2026: full backup me saara client data hota hai — sirf Admin
+  document.body.classList.toggle('no-cx', CU.role!=='admin');   // contact wale Export button RM ko na dikhen
   const sqHistNav=document.getElementById('nav-sq-histclr');            // Clear SQ History — sirf Admin
   if(sqHistNav) sqHistNav.style.display=(CU.role==='admin')?'flex':'none';
 
@@ -6393,6 +6394,7 @@ async function saveSeminarAttendeeChanges(){
 }
 
 function exportSeminarAttendees(){
+  if(!dnContactOk()) return;
   const seminars=DB.get('seminars')||[];
   const s=seminars.find(x=>x.id===currentSeminarId);
   if(!s) return;
@@ -6534,6 +6536,7 @@ async function openSeminarFeedback(){
 
 // ── Feedback → colorful Excel report (xlsx-js-style via dnXlsxBook) ──
 function fbExportExcel(){
+  if(!dnContactOk()) return;
   const list=window._semFbList||[];
   if(!list.length){ toast('No feedback responses to export','error'); return; }
   const sem=window._semFbSeminar||{};
@@ -12035,6 +12038,7 @@ function staleRemarksReport(){
 // EXPORT
 // ══════════════════════════════════════════
 function exportCSV(seg){
+  if(!dnContactOk()) return;
   const bseg = seg==='equity' ? 'eq' : 'mf';
   const key  = seg==='equity' ? 'eq_clients' : 'mf_clients';
   let clients, onlySel=false;
@@ -12220,12 +12224,6 @@ function userForm(u){
       <label style="display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:.85rem;font-weight:600;cursor:pointer">
         <input type="checkbox" id="uf_prof_all_access" ${u?.prof_all_access?'checked':''}>
         📋 Client Profiles — see ALL submitted profiles (all RMs' clients; view only, cannot delete)
-      </label>
-    </div>
-    <div class="form-field" id="uf_backup_wrap" style="${(!u||u.role==='rm')?'':'display:none'}">
-      <label style="display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:.88rem;font-weight:600">
-        <input type="checkbox" id="uf_backup_access" ${u?.backup_access?'checked':''}>
-        Also give Data Backup access (can Download Full Backup only — cannot Restore/overwrite data)
       </label>
     </div>
     <div class="form-field" id="uf_mfprospects_wrap" style="${(!u||u.role==='rm')?'':'display:none'}">

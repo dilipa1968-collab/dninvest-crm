@@ -15,7 +15,7 @@
   <script>
   // APP VERSION — update this timestamp on every deployment to force PWA cache refresh.
   // When this value changes, the app detects a new version and reloads automatically.
-  const APP_VERSION = '2026-12-25-color1';
+  const APP_VERSION = '2026-12-30-guard1';
 
   // Inject PWA manifest dynamically (inline for single-file deployment)
   (function(){
@@ -94,7 +94,71 @@ window.waitForFdb = function(maxMs){
 <!-- 19-Nov-2026 speed: Excel library (~1 MB) ab "async" — CRM iske download hone ka intezaar
      nahi karta ("defer" kaam nahi karta: wo DOMContentLoaded/auto-login ko rok leta hai).
      Sirf Import/Export ke waqt chahiye; dnXlsx call-time par check karta hai. -->
-<script async src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script>
+/* 30-Dec-2026 DATA GUARD: client ka contact data (mobile / email / PAN / address) sirf Admin export kar sakta hai.
+   1) dnGuardXlsx  — har Excel download yahin se guzarta hai (saari JS files ka). Contact column ho → download band.
+                     Contact column na ho → download chalega, par remarks waghairah me likhe number / email chhup jaate hain.
+   2) copy / drag  — ek client ka number copy ho sakta hai, ek se zyada ka nahi.  3) Ctrl+S band. */
+(function(){
+  const PH=/(?<!\d)(?:\+?91[\s-]?|0)?([6-9]\d{4}[\s-]?\d{5})(?!\d)/g, EM=/[^\s@<>,;:"']+@[^\s@<>,;:"']+\.[a-z]{2,}/gi;
+  const HD=/mobile|\bmob\b|phone|whats\s?app|e-?mail|contact\s*(no|num|detail)|address|\bpan\b|^number$/i;
+  const MSG='🔒 Client contact data can be exported by Admin only';
+  const isAdmin=()=>{ try{ return !!(CU && CU.role==='admin'); }catch(e){ return false; } };
+  const say=m=>{ try{ toast(m,'error'); }catch(e){ alert(m); } };
+  window.dnContactOk=function(){ if(isAdmin()) return true; say(MSG); return false; };
+
+  function checkBook(wb){          // true = contact column mila
+    for(const n of wb.SheetNames){
+      const ws=wb.Sheets[n], rows={};
+      Object.keys(ws).forEach(k=>{ const m=/^[A-Z]+(\d+)$/.exec(k), c=ws[k]; if(m && +m[1]<=8 && c && c.v!=null && c.v!=='') (rows[m[1]]=rows[m[1]]||[]).push(String(c.v).trim()); });
+      for(const r in rows) if(rows[r].length>1 && rows[r].some(v=>v.length<40 && HD.test(v))) return true;
+    }
+    return false;
+  }
+  function mask(wb){
+    wb.SheetNames.forEach(n=>{ const ws=wb.Sheets[n]; Object.keys(ws).forEach(k=>{ const c=ws[k];
+      if(k[0]==='!' || !c || typeof c.v!=='string') return;
+      const t=c.v.replace(PH,'••••••').replace(EM,'••••••'); if(t!==c.v){ c.v=t; delete c.w; delete c.h; delete c.r; } }); });
+  }
+  window.dnGuardXlsx=function(){
+    if(typeof XLSX==='undefined' || XLSX._dnGuard) return; XLSX._dnGuard=true;
+    ['writeFile','writeFileXLSX','writeFileAsync','write','writeXLSX'].forEach(fn=>{
+      const old=XLSX[fn]; if(typeof old!=='function') return;
+      XLSX[fn]=function(){
+        if(!isAdmin()){
+          const wb=[].find.call(arguments,a=>a && a.SheetNames);
+          if(wb){ if(checkBook(wb)){ say(MSG); throw new Error(MSG); } mask(wb); }   // throw: warna baad me "Export done!" dikhta
+        }
+        return old.apply(this,arguments);
+      };
+    });
+  };
+
+  function tooMany(e){
+    let loggedIn=false; try{ loggedIn=!!CU; }catch(_){}
+    if(!loggedIn || isAdmin()) return false;
+    const el=e.target, s=window.getSelection(); let t='';
+    if(el && /^(INPUT|TEXTAREA)$/.test(el.tagName)){ try{ t=el.value.slice(el.selectionStart,el.selectionEnd); }catch(_){} }
+    else if(s && s.rangeCount){
+      t=s.toString();
+      const f=s.getRangeAt(0).cloneContents();          // naam ke peeche chhupe call / WhatsApp link me bhi number hota hai
+      f.querySelectorAll('a[href^="tel:"],a[href*="wa.me/"]').forEach(a=>{ t+='\n'+a.getAttribute('href').split('?')[0]; });
+    }
+    const ph=new Set([...t.matchAll(PH)].map(m=>m[1].replace(/\D/g,''))), em=new Set((t.match(EM)||[]).map(x=>x.toLowerCase()));
+    return ph.size>1 || em.size>1;
+  }
+  ['copy','cut','dragstart'].forEach(ev=>window.addEventListener(ev,e=>{
+    if(!tooMany(e)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    say('🔒 You can copy only one client\'s number at a time');
+  },true));
+  window.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey) && String(e.key).toLowerCase()==='s'){ let u=null; try{ u=CU; }catch(_){} if(u && !isAdmin()){ e.preventDefault(); say('🔒 Saving this page is not allowed'); } }
+  },true);
+})();
+</script>
+<style>body.no-cx [onclick^="exportCSV("],body.no-cx [onclick^="exportSeminarAttendees"],body.no-cx [onclick^="fbExportExcel"],body.no-cx [onclick^="PBX.exportVerify"],body.no-cx [onclick^="PBX.exportUnmatched"]{display:none!important}</style>
+<script async onload="dnGuardXlsx()" src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <script>
 /* ─────────────────────────────────────────────────────────────────────────────
    DN shared styled-Excel export engine (shared by CRM + HR Portal).
@@ -3542,9 +3606,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 <div id="syncBanner" style="display:none;position:fixed;top:50px;left:0;right:0;z-index:9999;background:#0d9488;color:#fff;text-align:center;font-size:.78rem;padding:4px 8px;font-weight:600">🔄 Syncing latest data from server…</div>
 
 
-<script src="dninvest-app-1.js?v=2026-12-25-color1"></script>
+<script src="dninvest-app-1.js?v=2026-12-30-guard1"></script>
 
-<script src="dninvest-app-2.js?v=2026-12-25-import4"></script>
+<script src="dninvest-app-2.js?v=2026-12-30-guard1"></script>
 
 <script src="dninvest-backoffice.js?v=2026-12-22-fast2"></script>
 
