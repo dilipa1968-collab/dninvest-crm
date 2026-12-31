@@ -64,7 +64,10 @@
    • Call Verification me Equity / MF / dono chuno. MF client apne MF RM ke naam me.
    • Match: mobile / alt mobile, aur usi PAN wale Equity client ka code + number.
    • Megha / Anjali (mobile se call) MF me bhi nahi gini jaati.
-   • MF me ✅ sirf tab jab call usi ke MF RM (ya jisne log kiya) ne ki ho.
+   • MF ki call kaunsi maani jaye (Dilip) — mfCallOk():
+       Equity RM = MF RM  → Equity wali call hi MF ki bhi call (✅)
+       RM alag            → sirf MF RM ki line se, ya Megha 9204795300 se gayi call
+     Yahi niyam PBX Import me MF ki Last Call Date badalne par bhi lagta hai.
      🔁 = call kisi DOOSRE RM ne ki (jaise Equity RM Bharat, MF RM Megha).
      📱 = Megha / Anjali ne CRM me khud call log ki (mobile call — PBX me nahi aati).
 
@@ -239,7 +242,7 @@ window.PBX = (function(){
           <div class="pbx-intro">
             <div class="pbx-step"><div class="ic">1</div><div><div class="tt">Upload the call report</div><div class="tx">Excel from the office PBX. A copy-pasted sheet also works — columns are detected automatically.</div></div></div>
             <div class="pbx-step"><div class="ic">2</div><div><div class="tt">Calls are linked to clients</div><div class="tx">First by <b>Client Code</b>. If there is no code, by <b>mobile number</b> (Equity and MF).</div></div></div>
-            <div class="pbx-step"><div class="ic">3</div><div><div class="tt">Last Call Date is updated</div><div class="tx">Only for <b>connected</b> calls, and only if the PBX date is newer.</div></div></div>
+            <div class="pbx-step"><div class="ic">3</div><div><div class="tt">Last Call Date is updated</div><div class="tx">Only for <b>connected</b> calls with a newer date. MF: only if the call is by the client’s <b>MF RM</b> or Megha, or both RMs are the same.</div></div></div>
           </div>
           <div class="pbx-note">🛡️ <span>Remarks, Next Call and Follow-up status are <b>never changed</b>. Uploading the same file again is safe — no duplicates are created.</span></div>
           <div class="pbx-drop" id="pbx-drop">
@@ -932,7 +935,9 @@ window.PBX = (function(){
       const latest={}, brName=BR.names[pvBr], months=[...new Set(entries.map(e=>e.date.slice(0,7)))];   // latest: seg|id → date
       // Last Call Date — sirf Connected RM call (post-trade auto call nahi), aur sirf agar naya ho
       entries.forEach(e=>{ if(e.system || !isConS(e.status)) return;
-        e.client_keys.forEach(k=>{ if(!latest[k] || e.date>latest[k]) latest[k]=e.date; }); });
+        e.client_keys.forEach(k=>{
+          if(k.startsWith('mf|')){ const c=mfById()[k.slice(3)]; if(c && !mfCallOk(c,mfRm(c.rm),e,e.date)) return; }   // doosre RM ki call se MF ki date mat badlo
+          if(!latest[k] || e.date>latest[k]) latest[k]=e.date; }); });
       const pend={eq_clients:new Set(), mf_clients:new Set()};   // jo cloud me abhi save nahi hue (Try again ke liye)
       let up=null;
       const job=async()=>{
@@ -1142,11 +1147,12 @@ window.PBX = (function(){
 
   // MF investor jo Equity client bhi hai (same PAN) — PBX me uski call Client Code
   // ya Equity wale number se aa sakti hai. Minor me guardian ka PAN hota hai = baat usi se hoti hai.
-  let _twAt=0, _tw={};
+  // PAN na mile to same mobile (table ke E badge jaisa hi)
+  let _twAt=0, _tw={}, _twM={};
   function eqTwins(c){
-    const p=String((c&&c.pan)||'').trim().toUpperCase(); if(!/^[A-Z]{5}\d{4}[A-Z]$/.test(p)) return [];
-    if(Date.now()-_twAt>5000){ _tw={}; (DB.get('eq_clients')||[]).forEach(x=>{ const k=String(x.pan||'').trim().toUpperCase(); if(k) (_tw[k]=_tw[k]||[]).push(x); }); _twAt=Date.now(); }
-    return _tw[p]||[];
+    const p=String((c&&c.pan)||'').trim().toUpperCase(), m=mob10(c&&c.mobile);
+    if(Date.now()-_twAt>5000){ _tw={}; _twM={}; (DB.get('eq_clients')||[]).forEach(x=>{ const k=String(x.pan||'').trim().toUpperCase(), q=mob10(x.mobile); if(k) (_tw[k]=_tw[k]||[]).push(x); if(q) (_twM[q]=_twM[q]||[]).push(x); }); _twAt=Date.now(); }
+    return (/^[A-Z]{5}\d{4}[A-Z]$/.test(p) && _tw[p]) || (m && _twM[m]) || [];
   }
   // MF record ka RM ("PUJA MADAM" / "PUJA") → CRM user ka naam
   function mfRm(raw){
@@ -1249,28 +1255,34 @@ window.PBX = (function(){
     if(cov.to<FULL_DAY_AFTER) return {k:'late',calls,cov};
     return {k:'bad',calls,cov};
   }
+  // Kya ye call is MF investor ki maani jaye?
+  const sameEqRm = (c,rm) => !!rm && eqTwins(c).some(x=>sameRm(x.rm,rm));
+  function mfCallOk(c, rm, e, date, loggers){
+    if(!rm || sameEqRm(c,rm)) return true;
+    const a=knownAgent(e);
+    if(a && (sameRm(a,rm) || sameRm(a,'Megha') || (loggers||[]).some(p=>sameRm(p,a)))) return true;
+    if(eqTwins(c).length) return false;                       // Equity RM alag — call usi ki hogi
+    return a ? !(DB.get('users')||[]).some(u=>sameRm(u.name,rm)) : !isExcl(rm,date);     // sirf MF client: RM "Office" / line pata nahi = maan lo
+  }
+  let _efAt=0, _ef={};
+  function eqFams(c, date){
+    if(Date.now()-_efAt>5000){ _ef={}; (DB.get('call_logs')||[]).forEach(l=>{ if(l && l.seg!=='mf' && l.seg!=='lead' && (l.fam_id||l.fam_mobile)) (_ef[l.client_id+'|'+l.date]=_ef[l.client_id+'|'+l.date]||[]).push(l); }); _efAt=Date.now(); }
+    return [].concat(...eqTwins(c).map(t=>famFromLogs(_ef[t.id+'|'+date])));
+  }
   /* MF ka natija: call KISNE ki, ye bhi dekho. people = MF RM + us din jisne MF me call log ki */
   function mfVerdict(c, date, logs){
     logs=(logs||[]).slice().sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
     const idx=idxFor(date), rm=mfRm(c.rm), last=logs[logs.length-1]||{}, fams=famFromLogs(logs);
     const tag=v=>({...v, who:rm, calls:(v.calls||[]).map(e=>({...e, _ag:knownAgent(e)||'RM not known'}))});
     const base=verify('mf',c,date,last.ts), con=(base.calls||[]).some(e=>isConS(e.status));
-    // MF RM / log karne wale ki apni connected PBX call mil gayi → seedha ✅
-    if((base.calls||[]).some(e=>{ const a=knownAgent(e); return a && isConS(e.status) && [rm].concat(logs.map(l=>l.by)).some(p=>sameRm(p,a)); })) return tag(base);
+    const same=sameEqRm(c,rm), ok=e=>mfCallOk(c,rm,e,date,logs.map(l=>l.by));
+    if((base.calls||[]).some(e=>isConS(e.status)&&ok(e))) return tag(base);          // sahi RM ki call mil gayi → ✅
     const exL=logs.filter(l=>isExcl(l.by,date)).pop();
     if(exL) return tag({...base, k:'mob', by:exL.by, mobT:istTime(exL.ts), note:exL.note||''});   // khud log ki (mobile se)
     if(isExcl(rm,date) && !logs.length) return con ? tag({...base,k:'oth'}) : {k:'none',calls:[]};
-    const isUser=(DB.get('users')||[]).some(u=>sameRm(u.name,rm));
-    const ppl=[rm].concat(logs.map(l=>l.by));
-    const own=e=>{ const a=knownAgent(e); return !a ? !isExcl(rm,date) : ppl.some(p=>sameRm(p,a)); };
-    let v=base;
-    if(base.k==='ok'){
-      if(!isUser || base.calls.some(e=>isConS(e.status)&&own(e))) return tag(base);              // OFFICE / bina RM = koi bhi call chalegi
-      v={...base,k:'oth'};
-    }
-    const f=withFamily(v, idx, date, fams);
-    if(f.k==='fam') v = (!isUser || f.calls.some(e=>e._via&&own(e))) ? f : {...f,k:'oth'};
-    else v=f;
+    let v = base.k==='ok' ? {...base,k:'oth'} : base;
+    const f=withFamily(v, idx, date, same ? fams.concat(eqFams(c,date)) : fams);      // same RM: Equity log ka family member bhi
+    v = f.k==='fam' && !f.calls.some(e=>e._via&&ok(e)) ? {...f,k:'oth'} : f;
     if(isExcl(rm,date) && v.k!=='oth' && v.k!=='fam') return {k:'none',calls:[]};
     return tag({...v, nl:logs.some(l=>sameRm(l.by,rm))});
   }
@@ -1501,7 +1513,7 @@ window.PBX = (function(){
   // ── Tabs: 'logs' = RM call log vs PBX, 'orders' = broker order file vs PBX ──
   let vTab='logs', vSeg='equity';               // vSeg: 'equity' | 'mf' | 'all'
   const segTxt = () => vSeg==='mf'?'MF investors':vSeg==='all'?'Equity clients and MF investors':'Equity clients';
-  const logInfo = () => `All <b>${segTxt()}</b> called on this day (call log, or Last Call Date changed in the form) are checked against the PBX — by ${vSeg==='mf'?'mobile number, or the Client Code of the same person’s Equity account (same PAN)':'Client Code or mobile number'}. Each client is counted under <b>their own ${vSeg==='mf'?'MF RM':'RM'}</b>.`;
+  const logInfo = () => `All <b>${segTxt()}</b> called on this day (call log, or Last Call Date changed in the form) are checked against the PBX — by ${vSeg==='mf'?'mobile number, or the same person’s Equity account. If the Equity and MF RM are the same, the Equity call counts; if different, only a call by the MF RM or from Megha’s line (9204795300) counts':'Client Code or mobile number'}. Each client is counted under <b>their own ${vSeg==='mf'?'MF RM':'RM'}</b>.`;
   function setSeg(s){ vSeg=s; applyTab(); runVerify(); }
   const ORD_INFO = 'Every order in the broker’s order-call file is checked against the PBX: was there a call with the client <b>before the order was placed</b>? Matched by Client Code, mobile number, and the call IDs the broker gives. Each order is counted under the <b>client’s own RM</b>.';
   const legendHtml = (map,keys) => keys.map(k=>`<span style="background:${map[k].chip||map[k].bg};color:${map[k].col}">${map[k].ic} ${map[k].lbl}</span>`).join('');
