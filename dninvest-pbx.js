@@ -64,6 +64,9 @@
    • Call Verification me Equity / MF / dono chuno. MF client apne MF RM ke naam me.
    • Match: mobile / alt mobile, aur usi PAN wale Equity client ka code + number.
    • Megha / Anjali (mobile se call) MF me bhi nahi gini jaati.
+   • 9204795300 = MF mobile, Megha + doosre MF RM SAB isi se call karte hain. Call kiski: us din
+     client ki call log karne wala → warna client ka MF RM (jiski apni PBX line nahi) → warna
+     "MF mobile (shared)". Naya MF RM apne-aap judta hai, code me naam nahi likhna. (sharedAgent)
    • MF ki call kaunsi maani jaye (Dilip) — mfCallOk():
        Equity RM = MF RM  → Equity wali call hi MF ki bhi call (✅)
        RM alag            → sirf MF RM ki line se, ya Megha 9204795300 se gayi call
@@ -98,14 +101,44 @@ window.PBX = (function(){
   function lineSince(N){ let s=''; Object.values(monthCache).forEach(c=>{ const d=c.idx.since&&c.idx.since[N]; if(d && (!s||d<s)) s=d; }); return s; }
   const isExcl = (n, date) => {
     const N=String(n||'').trim().toUpperCase(); if(!VERIFY_EXCLUDE.includes(N)) return false;
-    if(!LATE_LINE[N]) return true; if(!date) return false;
-    const s=lineSince(N); return !s || String(date)<=s;
+    if(LATE_LINE[N] && !date) return false;
+    const s=LATE_LINE[N] ? lineSince(N) : sharedSince(N);   // Anjali: MF mobile se call karke khud log kare tab se
+    return !s || (!!date && String(date)<=s);
   };
+  // ── MF mobile (shared) ──
+  const SHARED_NUM='4795300', SHARED_LBL='MF mobile (shared)';
+  const isShared = e => !!e && [e.trunk,e.agent,e.line].some(x=>lineNum7(x)===SHARED_NUM);
+  let _shAt=0, _shLog={}, _shMob={}, _shOwn=new Set(), _shSince={};
+  function sharedIdx(){
+    if(Date.now()-_shAt<5000) return; _shAt=Date.now(); _shLog={}; _shMob={}; _shSince={};
+    const seen={}, add=l=>{ if(!l||!l.client_id||!l.by||l.seg==='lead'||seen[l.id]) return; seen[l.id]=1; const k=l.client_id+'|'+l.date; (_shLog[k]=_shLog[k]||[]).push(l); };
+    (DB.get('call_logs')||[]).forEach(add);
+    Object.keys(archMem).forEach(k=>{ if(k.startsWith('call_logs|')) (archMem[k].data||[]).forEach(add); });
+    (DB.get('mf_clients')||[]).forEach(c=>[c.mobile,c.alt_mobile].forEach(m=>{ m=mob10(m); if(m) (_shMob[m]=_shMob[m]||[]).push(c); }));
+    _shOwn=new Set(Object.values(DEFAULT_LINES).concat(Object.keys(rmMap).filter(k=>lineNum7(k)!==SHARED_NUM).map(k=>rmMap[k])).map(n=>String(n||'').trim().toUpperCase()).filter(n=>n && !VERIFY_EXCLUDE.includes(n)));
+    Object.values(monthCache).forEach(c=>(c.idx.shared||[]).forEach(e=>{ const n=sharedLogger(e).toUpperCase(); if(n && isConS(e.status) && (!_shSince[n]||e.date<_shSince[n])) _shSince[n]=e.date; }));
+  }
+  const sharedSince = N => { sharedIdx(); return _shSince[N]||''; };
+  const sharedCl = e => { const m={}; (e.client_keys||[]).forEach(k=>{ if(k.startsWith('mf|')){ const c=mfById()[k.slice(3)]; if(c) m[c.id]=c; } }); (_shMob[e.mobile]||[]).forEach(c=>m[c.id]=c); return Object.values(m); };
+  // us din jisne log ki; kai log ho to call ke samay ke sabse paas wala
+  function sharedLogger(e){
+    const ids=new Set((e.client_keys||[]).map(k=>k.slice(k.indexOf('|')+1)).concat(sharedCl(e).map(c=>c.id)));
+    const at=new Date(e.date+'T'+(e.time||'12:00:00')+'+05:30'), gap=l=>Math.abs(new Date(l.ts||0)-at);
+    const L=[].concat(...[...ids].map(id=>_shLog[id+'|'+e.date]||[])).sort((a,b)=>gap(a)-gap(b))[0];
+    return L ? String(L.by).trim() : '';
+  }
+  function sharedAgent(e){
+    sharedIdx();
+    const by=sharedLogger(e); if(by) return by;
+    const users=DB.get('users')||[];
+    const rm=sharedCl(e).map(c=>mfRm(c.rm)).find(r=>r && users.some(u=>sameRm(u.name,r)) && !_shOwn.has(r.toUpperCase()));
+    return rm || SHARED_LBL;
+  }
   // PBX agent ka naam alag, CRM me RM alag — same insaan (YOGENDRA = Raju)
   const DEFAULT_ALIAS = {YOGENDRA:'Raju'};
   // 18-Dec-2026 (Dilip): TRUNK1 / TRUNK2 naam DONO office me hain → RM line ke
   // PHONE NUMBER (aakhri 7 digit) se pehchano, TRUNK naam se nahi.
-  const DEFAULT_LINES = {'2320382':'Rohit', '2420403':'Riya', '2423015':'Khokhan', '2320019':'Puja', '4795300':'Megha'};
+  const DEFAULT_LINES = {'2320382':'Rohit', '2420403':'Riya', '2423015':'Khokhan', '2320019':'Puja'};
   // 16-Dec-2026: Call Verification har RM ko dikhe — par sirf APNE clients.
   // Admin / Back Office = sab RMs. Megha / Anjali (back office, mobile calls) ko nahi.
   const canSee = () => { const u=cur(); return !!u && (canUse() || !isExcl(u.name)); };
@@ -242,7 +275,7 @@ window.PBX = (function(){
           <div class="pbx-intro">
             <div class="pbx-step"><div class="ic">1</div><div><div class="tt">Upload the call report</div><div class="tx">Excel from the office PBX. A copy-pasted sheet also works — columns are detected automatically.</div></div></div>
             <div class="pbx-step"><div class="ic">2</div><div><div class="tt">Calls are linked to clients</div><div class="tx">First by <b>Client Code</b>. If there is no code, by <b>mobile number</b> (Equity and MF).</div></div></div>
-            <div class="pbx-step"><div class="ic">3</div><div><div class="tt">Last Call Date is updated</div><div class="tx">Only for <b>connected</b> calls with a newer date. MF: only if the call is by the client’s <b>MF RM</b> or Megha, or both RMs are the same.</div></div></div>
+            <div class="pbx-step"><div class="ic">3</div><div><div class="tt">Last Call Date is updated</div><div class="tx">Only for <b>connected</b> calls with a newer date. MF: only if the call is by the client’s <b>MF RM</b>, from the MF mobile, or both RMs are the same.</div></div></div>
           </div>
           <div class="pbx-note">🛡️ <span>Remarks, Next Call and Follow-up status are <b>never changed</b>. Uploading the same file again is safe — no duplicates are created.</span></div>
           <div class="pbx-drop" id="pbx-drop">
@@ -845,6 +878,7 @@ window.PBX = (function(){
         let label, sel;
         if(a==='§SYS'){ label='🤖 Post-trade auto calls'; sel='<i style="color:#64748b">System — not counted</i>'; }
         else if(a==='—'){ label='No agent name'; sel='<i style="color:#64748b">Client’s RM</i>'; }
+        else if(lineNum7(a)===SHARED_NUM){ label='📱 MF mobile <small style="color:#64748b;font-weight:500">9204795300</small>'; sel='<i style="color:#0f7a45">Shared by MF RMs — name comes from who logged the call</i>'; }
         else {
           const cu=autoUser(a), ln=isLine(a), hint=ln&&lineHint[a]&&lineHint[a].name===cu;
           label = ln ? `Line ${esc(a.split('-')[0])}${lineNo(s.trunk)?` <small style="color:#64748b;font-weight:500">${esc(lineNo(s.trunk))}</small>`:''}` : esc(a);
@@ -911,6 +945,7 @@ window.PBX = (function(){
       if(!window.fdb) throw new Error('Could not connect to the server — please check the internet');
       // RM mapping save (auto-match wale bhi, taaki agli baar same rahe)
       [...new Set(parsed.calls.map(c=>c.agent).filter(Boolean))].forEach(a=>{
+        if(lineNum7(a)===SHARED_NUM){ delete rmMap[a]; return; }
         if(chosen[a]){ if(!rmMap[a]) delete rmMap[a]; return; }          // khud chuna ("Client's RM" / "Keep as" = koi mapping nahi)
         if(!rmMap[a]){ const v=autoUser(a); if(v) rmMap[a]=v; else delete rmMap[a]; }
       });
@@ -1018,7 +1053,7 @@ window.PBX = (function(){
   const loading = {};
 
   function buildIdx(entries){
-    const byKey={}, byMob={}, byCode={}, cov={}, byCall={}, since={};
+    const byKey={}, byMob={}, byCode={}, cov={}, byCall={}, since={}, shared=[];
     const push=(map,k,e)=>{ (map[k]=map[k]||[]).push(e); };
     (entries||[]).forEach(e=>{
       if(!e || !e.date) return;
@@ -1026,13 +1061,14 @@ window.PBX = (function(){
       if(t0){ const c=cov[e.date]=cov[e.date]||{from:t0,to:t0,calls:0}; if(t0<c.from)c.from=t0; if(t0>c.to)c.to=t0; c.calls++; }
       Object.keys(LATE_LINE).forEach(N=>{ const L=LATE_LINE[N];
         if(e.date>=L.from && (!since[N]||e.date<since[N]) && (lineNum7(e.trunk)===L.num || lineNum7(e.agent)===L.num || lineNum7(e.line)===L.num || String(rmMap[e.agent]||e.agent||'').trim().toUpperCase()===N)) since[N]=e.date; });
+      if(isShared(e)) shared.push(e);
       if(isSys(e)) return;            // post-trade auto call — RM call nahi, match me mat gino
       (e.client_keys||[]).forEach(k=>push(byKey,k+'|'+e.date,e));
       if(e.mobile) push(byMob,e.mobile+'|'+e.date,e);
       if(e.pbx_code) push(byCode,normCode(e.pbx_code)+'|'+e.date,e);
       if(e.call_id) byCall[String(e.call_id)]=e;
     });
-    return {byKey,byMob,byCode,cov,byCall,since,entries:entries||[]};
+    return {byKey,byMob,byCode,cov,byCall,since,shared,entries:entries||[]};
   }
   /* ── Device cache (16-Dec-2026) ────────────────────────────────────────
      "Clear Cache" button sirf localStorage saaf karta hai — uske baad har
@@ -1180,6 +1216,7 @@ window.PBX = (function(){
   const canonUser = n => { const u=(DB.get('users')||[]).find(x=>String(x.name||'').trim().toUpperCase()===String(n).toUpperCase()); return u ? u.name : (userFor(String(n).toUpperCase()) || n); };
   // Pakka pata RM (naam / mapping se) — '' = line kis RM ki hai pata nahi
   const knownAgent = e => {
+    if(isShared(e)) return sharedAgent(e);
     const a=String(e.agent||'').toUpperCase().trim();
     if(a && !isLine(a)){
       if(rmMap[a]||DEFAULT_ALIAS[a]) return rmMap[a]||DEFAULT_ALIAS[a];
@@ -1260,7 +1297,7 @@ window.PBX = (function(){
   function mfCallOk(c, rm, e, date, loggers){
     if(!rm || sameEqRm(c,rm)) return true;
     const a=knownAgent(e);
-    if(a && (sameRm(a,rm) || sameRm(a,'Megha') || (loggers||[]).some(p=>sameRm(p,a)))) return true;
+    if(isShared(e) || a && (sameRm(a,rm) || sameRm(a,'Megha') || (loggers||[]).some(p=>sameRm(p,a)))) return true;
     if(eqTwins(c).length) return false;                       // Equity RM alag — call usi ki hogi
     return a ? !(DB.get('users')||[]).some(u=>sameRm(u.name,rm)) : !isExcl(rm,date);     // sirf MF client: RM "Office" / line pata nahi = maan lo
   }
@@ -1513,7 +1550,7 @@ window.PBX = (function(){
   // ── Tabs: 'logs' = RM call log vs PBX, 'orders' = broker order file vs PBX ──
   let vTab='logs', vSeg='equity';               // vSeg: 'equity' | 'mf' | 'all'
   const segTxt = () => vSeg==='mf'?'MF investors':vSeg==='all'?'Equity clients and MF investors':'Equity clients';
-  const logInfo = () => `All <b>${segTxt()}</b> called on this day (call log, or Last Call Date changed in the form) are checked against the PBX — by ${vSeg==='mf'?'mobile number, or the same person’s Equity account. If the Equity and MF RM are the same, the Equity call counts; if different, only a call by the MF RM or from Megha’s line (9204795300) counts':'Client Code or mobile number'}. Each client is counted under <b>their own ${vSeg==='mf'?'MF RM':'RM'}</b>.`;
+  const logInfo = () => `All <b>${segTxt()}</b> called on this day (call log, or Last Call Date changed in the form) are checked against the PBX — by ${vSeg==='mf'?'mobile number, or the same person’s Equity account. If the Equity and MF RM are the same, the Equity call counts; if different, only a call by the MF RM or from the MF mobile (9204795300) counts':'Client Code or mobile number'}. Each client is counted under <b>their own ${vSeg==='mf'?'MF RM':'RM'}</b>.`;
   function setSeg(s){ vSeg=s; applyTab(); runVerify(); }
   const ORD_INFO = 'Every order in the broker’s order-call file is checked against the PBX: was there a call with the client <b>before the order was placed</b>? Matched by Client Code, mobile number, and the call IDs the broker gives. Each order is counted under the <b>client’s own RM</b>.';
   const legendHtml = (map,keys) => keys.map(k=>`<span style="background:${map[k].chip||map[k].bg};color:${map[k].col}">${map[k].ic} ${map[k].lbl}</span>`).join('');
@@ -1634,7 +1671,7 @@ window.PBX = (function(){
     let h=`<div class="pbx-stats" style="margin-top:4px">
         ${statC(T.n,'Clients called (CRM)','#0f1f3d','',!fk&&!fr)}${statC(T.ok,'✅ Verified','#0f7a45','ok',fk==='ok')}${statC(T.fam,'👪 Via family','#6d28d9','fam',fk==='fam')}${xO?statC(T.oth,'🔁 Another RM spoke','#1d4ed8','oth',fk==='oth'):''}${statC(T.try,'🟠 Attempt only','#b45309','try',fk==='try')}${statC(T.short,'⚡ Short attempt','#b91c1c','short',fk==='short')}${statC(T.bad,'❌ Not in PBX','#b91c1c','bad',fk==='bad')}${statC(T.late,'❔ Cannot verify','#64748b','late',fk==='late')}${stat(T.c,'📞 PBX connected calls','#0891b2')}
       </div>
-      <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?`Your ${segTxt()} only`:`${segTxt()} only, grouped by the client’s ${vSeg==='mf'?'MF RM':'RM'} · ${VERIFY_EXCLUDE.filter(n=>isExcl(n,date)).map(n=>n[0]+n.slice(1).toLowerCase()).join(' and ')} (calls from mobile) not counted`} · <b>Click any number</b> to see those clients</small></div>
+      <div class="pbx-h">👤 RM summary — ${fmtDate(date)} <small>${me?`Your ${segTxt()} only`:`${segTxt()} only, grouped by the client’s ${vSeg==='mf'?'MF RM':'RM'} ${(x=>x.length?` · ${x.map(n=>n[0]+n.slice(1).toLowerCase()).join(' and ')} (calls from mobile) not counted`:'')(VERIFY_EXCLUDE.filter(n=>isExcl(n,date)))}`} · <b>Click any number</b> to see those clients</small></div>
       <div class="pbx-box" style="margin-bottom:6px"><table class="pbx-tbl"><thead><tr>
       <th>RM</th><th class="num">Clients called (CRM)</th><th class="num">✅ Verified</th><th class="num">👪 Via family</th>${xO?'<th class="num">🔁 Another RM</th>':''}<th class="num">🟠 Attempt only</th><th class="num">⚡ Short attempt</th><th class="num">❌ Not in PBX</th><th class="num">❔ Cannot verify</th><th class="num">PBX calls (total / connected)</th><th class="num">PBX talk time</th></tr></thead><tbody>`+
       (names.length? names.map(n=>{ const s=sum[n]||{n:0,ok:0,fam:0,try:0,short:0,bad:0,late:0}; const p=pbxBy[n]||{t:0,c:0,talk:0};
