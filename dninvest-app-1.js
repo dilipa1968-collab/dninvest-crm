@@ -4771,6 +4771,7 @@ function getColW(tid){
   const w={};
   cfg.keys.forEach(k=>{ w[k]=(saved[k]&&saved[k]>=24)?saved[k]:cfg.def[k]; });
   if(tid==='mf_txns' && w.actions<cfg.def.actions) w.actions=cfg.def.actions;   // 🏆 Contest button bhi poora dikhe
+  if(tid==='mf' && w.lastcall<104) w.lastcall=104;   // Last Call ke bagal ka PBX icon (✅ ❌ …) kate nahi
   return w;
 }
 function saveColW(tid,w){ try{ lsSet('dninvest_colw_'+tid, JSON.stringify(w)); }catch(e){} }
@@ -7134,7 +7135,7 @@ function rmFieldHtml(seg, c, label){
   return `<div class="form-field"><label>${label}</label><select id="f_rm"><option value="">Select RM</option>${opts}</select></div>`;
 }
 
-// 👪 17-Dec-2026: "Spoke to a family member" — sirf Equity call log.
+// 👪 17-Dec-2026: "Spoke to a family member" — Equity + MF call log (MF 31-Dec-2026).
 // RM ne client ki jagah family member (pati / patni / beta …) se baat ki to
 // call log me fam_id (wo bhi hamara Equity client ho) ya fam_mobile save hota
 // hai. PBX Call Verification (dninvest-pbx.js) us member ki PBX call bhi
@@ -7197,7 +7198,7 @@ function callMergeSection(seg){
       </select></div>
       <div class="form-field"><label>Call Notes</label><input id="m_call_note" placeholder="What was discussed?"></div>
     </div>
-    ${seg==='equity'?famSpokeHtml('m'):''}
+    ${(seg==='equity'||seg==='mf')?famSpokeHtml('m'):''}
   </div>`;
 }
 
@@ -7229,7 +7230,7 @@ function maybeLogMergedCall(seg, id, name, rm){
   const date=(lastEl&&lastEl.value)||today();
   const nextEl=document.getElementById(seg==='lead'?'l_next_call':'f_next_call');
   const nextCall=nextEl?nextEl.value:'';
-  let fam = seg==='equity' ? readFamSpoke('m', id) : {};
+  let fam = (seg==='equity'||seg==='mf') ? readFamSpoke('m', id) : {};
   if(fam.err){ toast('👪 Family member not saved: '+fam.err,'error'); fam={}; }
   DB.addCallLog({
     id:uid(), client_id:id, seg, date, status, note,
@@ -7352,7 +7353,7 @@ function clientForm(seg, c){
       </select></div>
       <div class="form-field"><label>Remarks</label><input id="f_remarks" value="${c?.remarks||''}" placeholder="Any remarks"></div>
     </div>
-    ${callMergeSection()}`;
+    ${callMergeSection('mf')}`;
   }
 }
 
@@ -7886,7 +7887,7 @@ async function saveCallLog(){
 
   const clients2=DB.get(seg==='equity'?'eq_clients':'mf_clients')||[];
   const clientObj=clients2.find(x=>x.id===id);
-  const fam = seg==='equity' ? readFamSpoke('cl', id) : {};
+  const fam = (seg==='equity'||seg==='mf') ? readFamSpoke('cl', id) : {};
   if(fam.err){ toast(fam.err,'error'); return; }
   DB.addCallLog({
     id:uid(), client_id:id, seg, date, status, note,

@@ -1861,6 +1861,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
           <div class="hdr-actions">
             <button class="btn btn-outline" style="border-color:#0d9488;color:#0d9488" onclick="showMfAumList()">📈 Invested Amt Changes</button>
             <button class="btn btn-outline" style="border-color:#b45309;color:#b45309" onclick="PROF.open()" title="Client Profile Form submissions — right-click a client name to send the form">📋 Client Profiles</button>
+            <button class="btn btn-outline" style="display:none;border-color:#b91c1c;color:#b91c1c" onclick="PBX.openVerify('','mf')" id="mfPbxVerifyBtn" title="Check calls logged for MF investors against the PBX / voice logger">🔍 Call Verification</button>
             <button class="btn btn-outline" onclick="exportCSV('mf')">⬇️ Export</button>
             <button class="btn btn-outline" onclick="openImportModal()" id="mfImportBtn">📥 Import Excel</button>
             <button class="btn btn-outline" style="border-color:#f59e0b;color:#b45309" onclick="openMfDupMerge()">🔀 Merge Duplicates</button>
@@ -1882,6 +1883,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="H">🟣 H — HNI</option>
             <option value="EH">🔵🟣 E+H — Both</option>
             <option value="NONE">⬜ Not Equity Client</option></select>
+          <select onchange="PBX.pbxFilterChanged('mf')" id="mf-pbx" title="Filter by the PBX icon next to Last Call (✅ 👪 🟠 ❌ ❔). Works for investors whose Last Call date has a PBX file uploaded." style="display:none;background:#F5FBFE;border:1px solid #A5D8EA;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">📞 PBX Status</option>
+            <option value="ok">✅ Verified — call found</option>
+            <option value="fam">👪 Spoke to family member</option>
+            <option value="try">🟠 Missed / failed only</option>
+            <option value="bad">❌ No call in PBX</option>
+            <option value="late">❔ Cannot verify yet</option>
+            <option value="none">⬜ No PBX file / no Last Call</option></select>
           <div class="filter-sep"></div>
           <select onchange="changePageSize('mf',this.value)" id="mf-pagesize" style="max-width:98px;background:#FEFCF7;border:1px solid #EBCB8E;color:#1F2937;font-weight:500">
             <option value="50">50 / page</option>
@@ -3607,7 +3615,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
 <div id="syncBanner" style="display:none;position:fixed;top:50px;left:0;right:0;z-index:9999;background:#0d9488;color:#fff;text-align:center;font-size:.78rem;padding:4px 8px;font-weight:600">🔄 Syncing latest data from server…</div>
 
 
-<script src="dninvest-app-1.js?v=2026-12-30-login2"></script>
+<script src="dninvest-app-1.js?v=2026-12-31-mfpbx1"></script>
 
 <script src="dninvest-app-2.js?v=2026-12-30-guard1"></script>
 
@@ -3638,7 +3646,7 @@ setInterval(function(){
   });
 },1200);
 </script>
-<script src="dninvest-pbx.js?v=2026-12-25-import4"></script>
+<script src="dninvest-pbx.js?v=2026-12-31-mfpbx1"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">
