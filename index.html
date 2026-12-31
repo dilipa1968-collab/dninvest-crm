@@ -1883,9 +1883,11 @@ input[type=checkbox],input[type=radio]{accent-color:var(--navy)}
             <option value="H">🟣 H — HNI</option>
             <option value="EH">🔵🟣 E+H — Both</option>
             <option value="NONE">⬜ Not Equity Client</option></select>
-          <select onchange="PBX.pbxFilterChanged('mf')" id="mf-pbx" title="Filter by the PBX icon next to Last Call (✅ 👪 🟠 ❌ ❔). Works for investors whose Last Call date has a PBX file uploaded." style="display:none;background:#F5FBFE;border:1px solid #A5D8EA;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">📞 PBX Status</option>
+          <select onchange="PBX.pbxFilterChanged('mf')" id="mf-pbx" title="Filter by the PBX icon next to Last Call (✅ 👪 🔁 📱 🟠 ❌ ❔). Works for investors whose Last Call date has a PBX file uploaded." style="display:none;background:#F5FBFE;border:1px solid #A5D8EA;border-radius:8px;color:#1F2937;font-weight:500;max-width:150px"><option value="">📞 PBX Status</option>
             <option value="ok">✅ Verified — call found</option>
             <option value="fam">👪 Spoke to family member</option>
+            <option value="oth">🔁 Another RM spoke, not the MF RM</option>
+            <option value="mob">📱 Megha / Anjali logged (mobile)</option>
             <option value="try">🟠 Missed / failed only</option>
             <option value="bad">❌ No call in PBX</option>
             <option value="late">❔ Cannot verify yet</option>
@@ -3646,7 +3648,7 @@ setInterval(function(){
   });
 },1200);
 </script>
-<script src="dninvest-pbx.js?v=2026-12-31-mfpbx1"></script>
+<script src="dninvest-pbx.js?v=2026-12-31-mfpbx3"></script>
 
 <!-- ══ OTHER PRODUCTS MODAL ══ -->
 <div class="modal-overlay" id="op-modal" onclick="if(event.target===this)closeOpModal()">
