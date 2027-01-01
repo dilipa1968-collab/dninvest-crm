@@ -65,7 +65,7 @@
    • Match: mobile / alt mobile, aur usi PAN wale Equity client ka code + number.
    • Megha / Anjali (mobile se call) MF me bhi nahi gini jaati.
    • 9204795300 = MF mobile, Megha + doosre MF RM SAB isi se call karte hain. Call kiski: us din
-     client ki call log karne wala → warna client ka MF RM (jiski apni PBX line nahi) → warna
+     client ki call log karne wala → warna import me chuna RM → warna client ka MF RM (jiski apni PBX line nahi) → warna
      Megha (default). Naya MF RM apne-aap judta hai, code me naam nahi likhna. (sharedAgent)
    • MF ki call kaunsi maani jaye (Dilip) — mfCallOk():
        Equity RM = MF RM  → Equity wali call hi MF ki bhi call (✅)
@@ -130,6 +130,7 @@ window.PBX = (function(){
   function sharedAgent(e){
     sharedIdx();
     const by=sharedLogger(e); if(by) return by;                // (jiski apni line hai — Raju, Puja … — wo is phone se nahi karta)
+    if(e.by && !isLine(e.by) && !sameRm(e.by,'Megha')) return e.by;      // import me khud chuna hua RM
     const users=DB.get('users')||[];
     const rm=sharedCl(e).map(c=>mfRm(c.rm)).find(r=>r && users.some(u=>sameRm(u.name,r)) && !_shOwn.has(r.toUpperCase()));
     return rm || canonUser('Megha');                            // default: Megha
@@ -536,7 +537,7 @@ window.PBX = (function(){
   function processFile(file){
     if(typeof XLSX==='undefined'){ toast('Excel reader is still loading — please try again in 2 seconds','error'); return; }
     parsed=null; pvTab='matched'; pvAll=false;
-    Object.keys(chosen).forEach(k=>delete chosen[k]);
+    Object.keys(chosen).forEach(k=>delete chosen[k]); shPick='';
     $('pbxImportGo').disabled=true;
     $('pbx-start').style.display='none';
     $('pbx-preview').innerHTML=`<div class="pbx-load"><div class="pbx-spin"></div> Reading <b>${esc(file.name)}</b>…</div>`;
@@ -612,7 +613,7 @@ window.PBX = (function(){
     if(!(+ex.dur_sec) && +e.dur_sec) ex.dur_sec=e.dur_sec;
     if(ex.ring_sec==null && e.ring_sec!=null) ex.ring_sec=e.ring_sec;     // purani saved call me ring nahi tha — dobara upload se bhar jaata hai
     if(!ex.by && e.by) ex.by=e.by;
-    if(e.uploaded_at && String(e.uploaded_at)>String(ex.uploaded_at||'')){ ex.uploaded_at=e.uploaded_at; ex.uploaded_by=e.uploaded_by||''; if(isBr(e.br)) ex.br=e.br; }   // dobara upload = naya "last updated" time
+    if(e.uploaded_at && String(e.uploaded_at)>String(ex.uploaded_at||'')){ ex.uploaded_at=e.uploaded_at; ex.uploaded_by=e.uploaded_by||''; if(isBr(e.br)) ex.br=e.br; if(e.by && isShared(e)) ex.by=e.by; }   // dobara upload = naya "last updated" time
     const ks=new Set(ex.client_keys||[]); (e.client_keys||[]).forEach(k=>ks.add(k)); ex.client_keys=[...ks];
     const cs={}; (ex.clients||[]).concat(e.clients||[]).forEach(c=>{ if(c) cs[c.seg+'|'+c.id]=c; }); ex.clients=Object.values(cs);
   }
@@ -891,7 +892,8 @@ window.PBX = (function(){
         let label, sel;
         if(a==='§SYS'){ label='🤖 Post-trade auto calls'; sel='<i style="color:#64748b">System — not counted</i>'; }
         else if(a==='—'){ label='No agent name'; sel='<i style="color:#64748b">Client’s RM</i>'; }
-        else if(lineNum7(a)===SHARED_NUM){ label='📱 MF mobile <small style="color:#64748b;font-weight:500">9204795300</small>'; sel='<b>Megha</b> <small style="color:#64748b">(default) — if another MF RM logs the call, it goes to them</small>'; }
+        else if(lineNum7(a)===SHARED_NUM){ label='📱 MF mobile <small style="color:#64748b;font-weight:500">9204795300</small>'; const d=shPick||canonUser('Megha');
+          sel=`<select class="pbx-sel" data-agent="${esc(a)}" onchange="PBX.setAgent(this)" title="If another MF RM logs the call from their own login, that call goes to them">${(users.includes(d)?users:[d,...users]).map(n=>`<option ${n===d?'selected':''}>${esc(n)}</option>`).join('')}</select>`; }
         else {
           const cu=autoUser(a), ln=isLine(a), hint=ln&&lineHint[a]&&lineHint[a].name===cu;
           label = ln ? `Line ${esc(a.split('-')[0])}${lineNo(s.trunk)?` <small style="color:#64748b;font-weight:500">${esc(lineNo(s.trunk))}</small>`:''}` : esc(a);
@@ -931,9 +933,11 @@ window.PBX = (function(){
         ${showClient?`<td style="max-width:280px">${c.matches.map(m=>`${esc(m.name)}<span class="pbx-tag">${m.seg==='equity'?'EQ':'MF'}</span> <small style="color:#64748b">${esc(m.rm||'')}</small>`).join('<br>')}</td><td>${c.match_by==='code'?'Client Code':'Mobile'}</td>`:''}
         <td style="white-space:nowrap">${esc(c.dur||'—')}</td><td>${statusBadge(c.status)}</td></tr>`).join('')+`</tbody></table>`;
   }
+  let shPick='';     // MF mobile ka RM — khaali = Megha (default)
   const chosen={};   // user ne khud dropdown badla — auto-suggestion use overwrite na kare
   function setAgent(sel){
-    const a=sel.getAttribute('data-agent'); rmMap[a]=sel.value; chosen[a]=true;
+    const a=sel.getAttribute('data-agent'); if(lineNum7(a)===SHARED_NUM){ shPick=sel.value; return; }   // sirf isi file ke liye; agli baar phir Megha
+    rmMap[a]=sel.value; chosen[a]=true;
     sel.classList.toggle('warn',!sel.value);
   }
   function exportUnmatched(){
@@ -971,7 +975,7 @@ window.PBX = (function(){
         date:c.date, time:c.time||'', ts:`${c.date}T${c.time||'00:00:00'}+05:30`,
         dir:c.dir||'', number:c.number||'', mobile:c.mobile||'',
         dur:c.dur||'', dur_sec:c.dur_sec||0, status:c.status||'',
-        agent:c.agent||'', by:c.system ? '' : ((c.agent && rmMap[c.agent]) || (isLine(c.agent) ? '' : (c.agent||''))),
+        agent:c.agent||'', by:c.system ? '' : isShared(c) ? (shPick||canonUser('Megha')) : ((c.agent && rmMap[c.agent]) || (isLine(c.agent) ? '' : (c.agent||''))),
         pbx_code:c.pbx_code||'', trunk:c.trunk||'', system:c.system||'', ring_sec:(c.ring_sec==null?null:c.ring_sec),
         match_by:c.match_by||'', client_keys:c.matches.map(m=>m.seg+'|'+m.id),
         clients:c.matches.map(m=>({seg:m.seg,id:m.id,name:m.name})),
