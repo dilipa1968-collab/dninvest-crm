@@ -166,6 +166,18 @@ window.PBX = (function(){
   const lineNo = t => { const m=String(t||'').match(/-(\d{6,})/); return m?m[1]:''; };
   const realId = e => /^\d+$/.test(String((e&&e.call_id)||''));
   // post-trade auto call — flag na ho (purana upload) to bhi line se pehchano
+  // ☎️ Office ka kaunsa number / line (1-Jan-2027): "TRUNK1-06572320382" → 0657-2320382
+  const offNo = e => {
+    const src=[e.trunk,e.line,isLine(e.agent)?e.agent:''].map(x=>String(x||'').trim()).filter(Boolean);
+    for(const t of src){ const m=t.match(/\d{7,}/g); if(!m) continue;
+      const n=m[m.length-1];
+      if(n.length===12 && n.startsWith('91')) return n.slice(2);
+      if(/^0657\d{7}$/.test(n)) return '0657-'+n.slice(4);
+      if(/^657\d{7}$/.test(n)) return '0657-'+n.slice(3);
+      return n; }
+    return src.some(t=>/s2kid/i.test(t)) ? 'Click-to-call' : (src[0]||'');
+  };
+  const lineTx = e => { const n=offNo(e); return n ? ' ☎ '+n : ''; };
   const isSys = e => !!(e && (e.system || /post_trade/i.test(e.trunk||'') || /post_trade/i.test(e.agent||'')));
 
   // ── Styles (sirf PBX popups ke liye, ek baar inject) ─────────────────────
@@ -1021,7 +1033,7 @@ window.PBX = (function(){
       let h=`<div class="form-section">📞 PBX Calls (${mine.length})${mine.length?` <span style="font-weight:600;color:var(--gray);text-transform:none;letter-spacing:0">· ${con.length} connected · talk time ${fmtDur(con.reduce((s,e)=>s+(e.dur_sec||0),0))}${allMonths?'':' · last 3 months'}</span>`:''}</div>`;
       if(!mine.length) h+=`<p style="color:var(--gray);font-size:.82rem">No PBX calls found for this client${allMonths?'':' in the last 3 months'}.</p>`;
       else h+=mine.slice(0,100).map(e=>`<div class="pbx-hist">
-          <div class="top">${fmtDate(e.date)} · ${esc((e.time||'').slice(0,5))} — ${e.dir==='Incoming'?'⬇️ Incoming':'⬆️ Outgoing'} · ${esc(agentName(e))}${isSys(e)?' <span class="pbx-tag">auto call after trade</span>':''}</div>
+          <div class="top">${fmtDate(e.date)} · ${esc((e.time||'').slice(0,5))} — ${e.dir==='Incoming'?'⬇️ Incoming':'⬆️ Outgoing'} · ${esc(agentName(e))}${isSys(e)?'':esc(lineTx(e))}${isSys(e)?' <span class="pbx-tag">auto call after trade</span>':''}</div>
           <div class="bot">${statusBadge(e.status)} <span>⏱ ${esc(e.dur||'—')}</span>${e.number?`<span>📱 ${esc(e.number)}</span>`:''}</div></div>`).join('')
         + (mine.length>100?`<p style="font-size:.75rem;color:var(--gray)">Showing the latest 100 calls only.</p>`:'');
       if(more) h+=`<button class="btn btn-outline" style="padding:5px 14px;margin-top:6px" onclick="PBX.loadHistory('${id}','${seg}',true)">📂 Show all months</button>`;
@@ -1336,12 +1348,12 @@ window.PBX = (function(){
   function verTip(v){
     const cv=v.cov?` (PBX file covers ${v.cov.from.slice(0,5)}–${v.cov.to.slice(0,5)})`:'';
     if(v.k==='oth'||v.k==='mob'){
-      const lines=(v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)} · ${e.dur||'—'} · ${e.status}${e._via?' · with '+e._via:''}`).join('\n');
+      const lines=(v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)}${lineTx(e)} · ${e.dur||'—'} · ${e.status}${e._via?' · with '+e._via:''}`).join('\n');
       if(v.k==='mob') return `${v.by} logged this call in the CRM${v.mobT?' at '+v.mobT.slice(0,5):''}${v.note?`\nNote: ${v.note}`:''}\nCalled from mobile — the PBX cannot confirm it.${lines?`\n\nOffice PBX calls that day:\n${lines}`:''}`;
       return `Another RM spoke to this client — not ${v.who}${cv}\n${lines}\n\n${v.nl?`${v.who} logged a call, but no PBX call by ${v.who} was found.`:`${v.who} has not logged any call for this day.`}`;
     }
-    if(v.k==='fam') return `RM logged that they spoke to a family member${cv}\n`+v.calls.filter(e=>e._via).map(e=>`${(e.time||'').slice(0,5)} · ${agentName(e)} · with ${e._via} · ${e.dur||'—'}`).join('\n');
-    if(v.k==='ok'||v.k==='try') return `${VI[v.k].lbl}${cv}\n`+v.calls.map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)} · ${e.dur||'—'} · ${e.status}${(!isConS(e.status)&&e.ring_sec!=null)?` · attempt lasted ${e.ring_sec}s (start to end)`:''}`).join('\n');
+    if(v.k==='fam') return `RM logged that they spoke to a family member${cv}\n`+v.calls.filter(e=>e._via).map(e=>`${(e.time||'').slice(0,5)} · ${agentName(e)}${lineTx(e)} · with ${e._via} · ${e.dur||'—'}`).join('\n');
+    if(v.k==='ok'||v.k==='try') return `${VI[v.k].lbl}${cv}\n`+v.calls.map(e=>`${(e.time||'').slice(0,5)} ${e.dir==='Incoming'?'In':'Out'} · ${agentName(e)}${lineTx(e)} · ${e.dur||'—'} · ${e.status}${(!isConS(e.status)&&e.ring_sec!=null)?` · attempt lasted ${e.ring_sec}s (start to end)`:''}`).join('\n');
     if(v.k==='bad') return `No PBX call with this client on this day${cv}${v.logT?`\nRM logged the call at ${v.logT.slice(0,5)}`:''}\nThe RM may have updated it by mistake (or called from a personal mobile).`;
     if(v.k==='late') return `Cannot verify yet${cv}${v.logT?`\nRM logged at ${v.logT.slice(0,5)} — the PBX file does not cover that time.`:'\nThe PBX file does not cover the full day.'}\nUpload the full-day file to check.`;
     return 'No PBX file uploaded for this day';
@@ -1703,11 +1715,11 @@ window.PBX = (function(){
       : '<tr><td colspan="8" class="pbx-empty">No records</td></tr>')+`</tbody></table></div>`;
     body.innerHTML=h;
   }
-  function callLine(e,extra){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span>${(!isConS(e.status)&&e.ring_sec!=null)?` <small style="color:#b91c1c" title="Call start to call end — how long the system tried. Not talk time.">(attempt ${e.ring_sec}s${isC2C(e)?', click-to-call':''})</small>`:''}${e._via?` · <b style="color:#6d28d9">👪 ${esc(e._via)}</b>`:''}</span>`; }
+  function callLine(e,extra,ln){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))}${ln&&offNo(e)?` <b style="color:#0e7490;white-space:nowrap" title="Office number / line used for this call">☎ ${esc(offNo(e))}</b>`:''} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span>${(!isConS(e.status)&&e.ring_sec!=null)?` <small style="color:#b91c1c" title="Call start to call end — how long the system tried. Not talk time.">(attempt ${e.ring_sec}s${isC2C(e)?', click-to-call':''})</small>`:''}${e._via?` · <b style="color:#6d28d9">👪 ${esc(e._via)}</b>`:''}</span>`; }
   function callList(calls,max){
     max=max||4; if(!calls||!calls.length) return '—';
     const shown=calls.slice(0,max), more=calls.length-shown.length;
-    return shown.map(e=>callLine(e)).join('<br>')+(more>0?`<br><small style="color:#64748b" title="${esc(calls.slice(max).map(e=>`${(e.time||'').slice(0,5)} ${agentName(e)} ${e.dur||''} ${e.status}`).join('\n'))}">+${more} more call(s)</small>`:'');
+    return shown.map(e=>callLine(e,'',true)).join('<br>')+(more>0?`<br><small style="color:#64748b" title="${esc(calls.slice(max).map(e=>`${(e.time||'').slice(0,5)} ${agentName(e)}${lineTx(e)} ${e.dur||''} ${e.status}`).join('\n'))}">+${more} more call(s)</small>`:'');
   }
   function exportVerify(){
     if(vTab==='orders') return exportOrders();
@@ -1719,7 +1731,7 @@ window.PBX = (function(){
     dnXlsx('Call_Verification_'+(vSeg==='equity'?'':vSeg==='mf'?'MF_':'Equity_MF_')+date+'.xlsx',`Call Verification (${segTxt()}) — RM call log vs PBX — `+fmtDate(date),
       [{header:'Result',width:28,color:col},{header:'Client',width:28},{header:'Segment',width:8},{header:'Code',width:11},{header:'Mobile',width:13},{header:'RM',width:12},{header:'Logged By',width:12},{header:'Log Time',width:9},{header:'Call Status',width:12},{header:'RM Note',width:40},{header:'Spoke to (family)',width:22},{header:'PBX Calls',width:50}],
       list.map(r=>[VI[r.v.k].lbl, r.name, r.seg==='equity'?'EQ':r.seg==='mf'?'MF':'Lead', r.code, r.mobile, r.rm, r.by, r.formOnly?'form edit':(r.logT||'').slice(0,5), r.status, r.note, (r.v.fams||[]).map(f=>f.name||f.mobile).join(', '),
-        (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${agentName(e)} ${e.dur||''} ${e.status}`).join(' | ')]));
+        (r.v.calls||[]).map(e=>`${(e.time||'').slice(0,5)} ${e.dir} ${agentName(e)}${lineTx(e)} ${e.dur||''} ${e.status}`).join(' | ')]));
   }
 
   /* ═════════════════════════════════════════════════════════════════════════
