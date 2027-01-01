@@ -66,7 +66,7 @@
    • Megha / Anjali (mobile se call) MF me bhi nahi gini jaati.
    • 9204795300 = MF mobile, Megha + doosre MF RM SAB isi se call karte hain. Call kiski: us din
      client ki call log karne wala → warna client ka MF RM (jiski apni PBX line nahi) → warna
-     "MF mobile (shared)". Naya MF RM apne-aap judta hai, code me naam nahi likhna. (sharedAgent)
+     Megha (default). Naya MF RM apne-aap judta hai, code me naam nahi likhna. (sharedAgent)
    • MF ki call kaunsi maani jaye (Dilip) — mfCallOk():
        Equity RM = MF RM  → Equity wali call hi MF ki bhi call (✅)
        RM alag            → sirf MF RM ki line se, ya Megha 9204795300 se gayi call
@@ -106,7 +106,7 @@ window.PBX = (function(){
     return !s || (!!date && String(date)<=s);
   };
   // ── MF mobile (shared) ──
-  const SHARED_NUM='4795300', SHARED_LBL='MF mobile (shared)';
+  const SHARED_NUM='4795300';
   const isShared = e => !!e && [e.trunk,e.agent,e.line].some(x=>lineNum7(x)===SHARED_NUM);
   let _shAt=0, _shLog={}, _shMob={}, _shOwn=new Set(), _shSince={};
   function sharedIdx(){
@@ -124,21 +124,22 @@ window.PBX = (function(){
   function sharedLogger(e){
     const ids=new Set((e.client_keys||[]).map(k=>k.slice(k.indexOf('|')+1)).concat(sharedCl(e).map(c=>c.id)));
     const at=new Date(e.date+'T'+(e.time||'12:00:00')+'+05:30'), gap=l=>Math.abs(new Date(l.ts||0)-at);
-    const L=[].concat(...[...ids].map(id=>_shLog[id+'|'+e.date]||[])).sort((a,b)=>gap(a)-gap(b))[0];
+    const L=[].concat(...[...ids].map(id=>_shLog[id+'|'+e.date]||[])).filter(l=>!_shOwn.has(String(l.by).trim().toUpperCase())).sort((a,b)=>gap(a)-gap(b))[0];
     return L ? String(L.by).trim() : '';
   }
   function sharedAgent(e){
     sharedIdx();
-    const by=sharedLogger(e); if(by) return by;
+    const by=sharedLogger(e); if(by) return by;                // (jiski apni line hai — Raju, Puja … — wo is phone se nahi karta)
     const users=DB.get('users')||[];
     const rm=sharedCl(e).map(c=>mfRm(c.rm)).find(r=>r && users.some(u=>sameRm(u.name,r)) && !_shOwn.has(r.toUpperCase()));
-    return rm || SHARED_LBL;
+    return rm || canonUser('Megha');                            // default: Megha
   }
   // PBX agent ka naam alag, CRM me RM alag — same insaan (YOGENDRA = Raju)
   const DEFAULT_ALIAS = {YOGENDRA:'Raju'};
   // 18-Dec-2026 (Dilip): TRUNK1 / TRUNK2 naam DONO office me hain → RM line ke
   // PHONE NUMBER (aakhri 7 digit) se pehchano, TRUNK naam se nahi.
-  const DEFAULT_LINES = {'2320382':'Rohit', '2420403':'Riya', '2423015':'Khokhan', '2320019':'Puja'};
+  const DEFAULT_LINES = {'2320382':'Rohit', '2420403':'Riya', '2423015':'Khokhan', '2320019':'Puja',
+    '2320903':'Raju', '4329341':'Raju', '2320547':'Bharat', '4037380':'Puja'};   // 1-Jan-2027: 06572320903, 7004329341, 06572320547, 06574037380
   // 16-Dec-2026: Call Verification har RM ko dikhe — par sirf APNE clients.
   // Admin / Back Office = sab RMs. Megha / Anjali (back office, mobile calls) ko nahi.
   const canSee = () => { const u=cur(); return !!u && (canUse() || !isExcl(u.name)); };
@@ -890,7 +891,7 @@ window.PBX = (function(){
         let label, sel;
         if(a==='§SYS'){ label='🤖 Post-trade auto calls'; sel='<i style="color:#64748b">System — not counted</i>'; }
         else if(a==='—'){ label='No agent name'; sel='<i style="color:#64748b">Client’s RM</i>'; }
-        else if(lineNum7(a)===SHARED_NUM){ label='📱 MF mobile <small style="color:#64748b;font-weight:500">9204795300</small>'; sel='<i style="color:#0f7a45">Shared by MF RMs — name comes from who logged the call</i>'; }
+        else if(lineNum7(a)===SHARED_NUM){ label='📱 MF mobile <small style="color:#64748b;font-weight:500">9204795300</small>'; sel='<b>Megha</b> <small style="color:#64748b">(default) — if another MF RM logs the call, it goes to them</small>'; }
         else {
           const cu=autoUser(a), ln=isLine(a), hint=ln&&lineHint[a]&&lineHint[a].name===cu;
           label = ln ? `Line ${esc(a.split('-')[0])}${lineNo(s.trunk)?` <small style="color:#64748b;font-weight:500">${esc(lineNo(s.trunk))}</small>`:''}` : esc(a);
@@ -1675,7 +1676,7 @@ window.PBX = (function(){
     vRows.forEach(r=>{ const s=sum[r.rm||'—']=sum[r.rm||'—']||{n:0,ok:0,fam:0,oth:0,mob:0,try:0,short:0,bad:0,late:0,none:0}; s.n++; s[r.v.k]++; if(shortInfo(r.v)) s.short++; });
     // PBX me RM ki asli calls (agent→CRM naam)
     const pbxBy={};
-    (idx?idx.entries:[]).filter(e=>e.date===date && !isSys(e)).forEach(e=>{ const k=agentName(e); if(isExcl(k,date) || (me && !sameRm(k,me))) return; const s=pbxBy[k]=pbxBy[k]||{t:0,c:0,talk:0}; s.t++; if(/connected/i.test(e.status)&&!/not connected/i.test(e.status)){ s.c++; s.talk+=e.dur_sec||0; } });
+    (idx?idx.entries:[]).filter(e=>e.date===date && !isSys(e)).forEach(e=>{ const k=agentName(e); if((isExcl(k,date) && !isShared(e)) || (me && !sameRm(k,me))) return; const s=pbxBy[k]=pbxBy[k]||{t:0,c:0,talk:0}; s.t++; if(/connected/i.test(e.status)&&!/not connected/i.test(e.status)){ s.c++; s.talk+=e.dur_sec||0; } });
     const names=[...new Set([...Object.keys(sum),...Object.keys(pbxBy)])].filter(n=>!me||sameRm(n,me)).sort((a,b)=>(a==='—')-(b==='—')||a.localeCompare(b));
     const xO=vSeg!=='equity';       // 🔁 column sirf MF me
     const T={n:0,ok:0,fam:0,oth:0,try:0,short:0,bad:0,late:0,t:0,c:0,talk:0};
