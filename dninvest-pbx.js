@@ -1231,10 +1231,11 @@ window.PBX = (function(){
     return (/^[A-Z]{5}\d{4}[A-Z]$/.test(p) && _tw[p]) || (m && _twM[m]) || [];
   }
   // MF record ka RM ("PUJA MADAM" / "PUJA") → CRM user ka naam
+  let _allRm=false;      // RM Scorecard: RM ke login me bhi sab RMs ka hisaab Admin jaisa hi
   function mfRm(raw){
     const r=String(raw||'').trim(), R=r.toUpperCase(); if(!R) return '';
     const us=DB.get('users')||[], has=u=>!!u && (u.mf_dealers||[]).some(d=>String(d||'').trim().toUpperCase()===R);
-    const u=us.find(x=>String(x.name||'').trim().toUpperCase()===R) || (myRm() && has(cur()) ? cur() : null) || us.find(has);
+    const u=us.find(x=>String(x.name||'').trim().toUpperCase()===R) || (!_allRm && myRm() && has(cur()) ? cur() : null) || us.find(has);
     return u ? String(u.name).trim() : (typeof normRm==='function' ? normRm(r) : r);
   }
   /* ── ≈ Andaaze wala match (2-Jan-2027, Dilip) ─────────────────────────────
@@ -1759,17 +1760,18 @@ window.PBX = (function(){
   }
   /* ── 🏅 Mahine bhar ki verified calls RM-wise (RM Scorecard, dninvest-plus.js) ──
      Har din wahi niyam jo upar Call Verification report me hai; sirf likhe hue call log gine jaate hain. */
-  async function monthStats(m, onDay){
+  async function monthStats(m, onDay, all){      // all=true → RM ke login me bhi sabhi RMs
     const idx=await getMonth(m), arch=await loadArch('call_logs',m).catch(()=>[]);
     if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
     const by={}, S=n=>by[n]=by[n]||{n:0,ok:0,fam:0,oth:0,mob:0,try:0,bad:0,late:0,none:0,t:0,c:0,talk:0};
-    const me=myRm(), days=Object.keys(idx.cov).filter(d=>d.startsWith(m)).sort(), ids={}, perDay={};
+    const me=all?'':myRm(), days=Object.keys(idx.cov).filter(d=>d.startsWith(m)).sort(), ids={}, perDay={};
     const add=l=>{ if(!l||!l.client_id||l.seg==='lead'||ids[l.id]||!idx.cov[l.date]||isExcl(l.by,l.date)) return; ids[l.id]=1;
       const seg=l.seg==='mf'?'mf':'equity', D=perDay[l.date]=perDay[l.date]||{}, k=seg+'|'+l.client_id; (D[k]=D[k]||[]).push(l); };
     (DB.get('call_logs')||[]).forEach(add); (arch||[]).forEach(add);
     for(const d of days){
       if(onDay) onDay(d, days);
       await sleep(0);
+      _allRm=!!all; try{
       Object.keys(perDay[d]||{}).forEach(k=>{
         const mf=k.startsWith('mf|'), id=k.slice(k.indexOf('|')+1), c=(mf?mfById():eqById())[id]; if(!c) return;
         const rm=mf?mfRm(c.rm):String(c.rm||'').trim(); if(!rm || isExcl(rm,d) || (me && !sameRm(rm,me))) return;
@@ -1778,6 +1780,7 @@ window.PBX = (function(){
         const s=S(rm.toUpperCase()); s.n++; s[v.k]++;
       });
       (idx.byDay[d]||[]).forEach(e=>{ if(isSys(e)) return; const n=agentName(e); if(!n||n==='—'||(me&&!sameRm(n,me))) return; const s=S(n.trim().toUpperCase()); s.t++; if(isConS(e.status)){ s.c++; s.talk+=e.dur_sec||0; } });
+      }finally{ _allRm=false; }
     }
     return {by, days};
   }
