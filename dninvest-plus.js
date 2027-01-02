@@ -597,7 +597,7 @@ window.PLUS=(function(){
   //    crm_data/rm_points_cfg {data:{'2027-01':{w,types,gate,pen,rep,min,minC,minS,gift,tg:{RAJU:{br,sN,…}}}}}   tg me 0 = ye kaam is RM ka nahi
   // w = Equity + MF RM · w2 = sirf MF wale RM (jinka brokerage aur demat target 0). Calls PBX me na ho to unke points MF / SIP me: 30:30 → 45:45
   const CFG0={w:{br:25,sN:15,nNc:15,dm:10,ok:15,talk:10,day:10},w2:{br:0,sN:30,nNc:30,dm:0,ok:20,talk:10,day:10},types:['Lumpsum','Additional Buy','SIP Bounce Buy'],gate:90,gate2:90,cf:'2027-01',pen:1,rep:true,min:50,minC:300,minS:2,tg:{},gift:{rm:'₹2,000 voucher + trophy',call:'₹1,000 voucher',sip:'₹1,000 voucher'}};
-  function cfgOf(m){ const D=doc('rm_points_cfg',{}), k=Object.keys(D).filter(x=>D[x]&&D[x].w).sort(), u=k.filter(x=>x<=m).pop()||(m<AW_FROM?k[0]:''), c=u?D[u]:{}; return {...CFG0,...c,w:{...CFG0.w,...(c.w||{})},w2:{...CFG0.w2,...(c.w2||{})},tg:c.tg||{},gift:{...CFG0.gift,...(c.gift||{})}}; }
+  function cfgOf(m){ const D=doc('rm_points_cfg',{}), k=Object.keys(D).filter(x=>D[x]&&D[x].w).sort(), u=k.filter(x=>x<=m).pop()||(m<AW_FROM?(k.includes(AW_FROM)?AW_FROM:k[0]):''), c=u?D[u]:{}; return {...CFG0,...c,w:{...CFG0.w,...(c.w||{})},w2:{...CFG0.w2,...(c.w2||{})},tg:c.tg||{},gift:{...CFG0.gift,...(c.gift||{})}}; }
   // ⚖️ Nyay: har RM ka target uske kaam ke hisaab se. Admin ne na rakha ho to ye shuruaati target:
   //    Equity + MF wale RM alag, sirf MF wale (Megha, Anjali) alag — jiske paas equity client hi nahi uska brokerage / demat nahi gina jaata.
   const TG_EQ={br:150000,sN:500000,nNc:5,dm:5,ok:500,talk:30}, TG_MF={br:0,sN:1000000,nNc:10,dm:2,ok:200,talk:10};
@@ -656,10 +656,17 @@ window.PLUS=(function(){
     $('pl-cb').innerHTML=cTab==='pts'?ptsHtml():scTable(cTab)+`<p class="pl-s"><span style="color:#047857;font-weight:700">Green</span> = best in the column${cTab==='calls'?'':' · <span style="color:#b45309;font-weight:700">Orange</span> = waiting for approval'}. ${foot[cTab]} Click a heading to sort.</p>`;
   }
   // ⚙️ Admin ki setting
-  const cfgFor=()=>{ const A=doc('rm_awards',{}); let m=cM<AW_FROM?AW_FROM:cM; while(A[m]) m=dShift(m+'-28',7).slice(0,7); return m; };     // pehla mahina jo declare nahi hua
+  const nextM=m=>dShift(m+'-28',7).slice(0,7);
+  const cfgFor=()=>{ const A=doc('rm_awards',{}); let m=cM; while(A[m]) m=nextM(m); return m; };     // jo mahina khula hai wahi; declare ho chuka ho to uske baad wala
+  let cScope='';                                   // 'one' = sirf yahi mahina · 'on' = yahan se aage bhi
+  function scopeHtml(m,txt){
+    const old=m<today().slice(0,7), dec=m!==cM; if(!cScope) cScope=old?'one':'on';
+    const o=(v,t)=>`<label style="display:flex;gap:8px;align-items:center;margin-top:5px;cursor:pointer"><input type="radio" name="pl-scope" ${cScope===v?'checked':''} onchange="PLUS._scope('${v}')"> <span>${t}</span></label>`;
+    return `<div class="pl-note">${txt||''}<b>Apply to:</b>${o('one',`Only <b>${mName(m)}</b>`)}${o('on',`<b>${mName(m)}</b> and all months after it`)}</div>${dec?`<div class="pl-note am">🔒 The result of ${mName(cM)} is already declared, so its points cannot change. To change them, first press “Cancel this result”.</div>`:''}`;
+  }
   function cfgAsk(reset){
-    if(!isAdm()) return; const m=cfgFor(), C=reset?CFG0:cfgOf(m), L=PT.map(p=>[p[0],p[1]]).concat([['day','On time (attendance)']]), box='width:84px;padding:7px 9px;border:1.5px solid #cbd5e1;border-radius:8px;text-align:right;font-weight:700', row='display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid #eef2f7;font-size:.88rem';
-    popup('⚙️ Points settings',`<div class="pl-note">These rules apply from <b>${mName(m)}</b> onwards. Results already declared do not change.</div>
+    if(!isAdm()) return; if(!reset) cScope=''; const m=cfgFor(), C=reset?CFG0:cfgOf(m), L=PT.map(p=>[p[0],p[1]]).concat([['day','On time (attendance)']]), box='width:84px;padding:7px 9px;border:1.5px solid #cbd5e1;border-radius:8px;text-align:right;font-weight:700', row='display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid #eef2f7;font-size:.88rem';
+    popup('⚙️ Points settings',`${scopeHtml(m)}
       <div class="pl-h" style="margin-top:0">Points for each work <small>Total must be 100. Put 0 to switch one off.</small></div>
       <div style="${row};font-weight:700;color:#475569"><span></span><span style="display:flex;gap:14px"><span style="width:96px;text-align:right">Equity + MF RM</span><span style="width:96px;text-align:right">MF-only RM</span></span></div>
       ${L.map(([k,n])=>`<div style="${row}"><span>${n}</span><span style="display:flex;gap:14px"><input type="number" class="pl-cw" data-k="${k}" min="0" max="100" step="1" value="${C.w[k]}" style="${box};width:96px" oninput="PLUS._cfgSum()">${k==='br'?'<span style="width:96px;text-align:right;color:#94a3b8;align-self:center">—</span>':`<input type="number" class="pl-cw2" data-k="${k}" min="0" max="100" step="1" value="${C.w2[k]}" style="${box};width:96px" oninput="PLUS._cfgSum()">`}</span></div>`).join('')}
@@ -686,13 +693,16 @@ window.PLUS=(function(){
     await cfgPut({w,w2,types,gate,gate2,cf,pen,min,minC,minS,rep,gift});
   }
   async function cfgPut(ch){                       // poori setting likho (pichhli setting + jo badla), aage ke mahino ki purani setting hatao
-    const m=cfgFor(), D=doc('rm_points_cfg',{}), u={[m]:{...cfgOf(m),...ch,by:CU.name,at:today()}}; Object.keys(D).forEach(k=>{ if(k>m) u[k]=DEL(); });
-    try{ await mergeDoc('rm_points_cfg',u); await getDoc('rm_points_cfg',{},true); closeModal('plPop'); toast('✅ Saved — applies from '+mName(m),'success'); if(curPage()==='scorecard') drawScore(); }catch(e){ toast('Could not save: '+(e.message||e),'error'); }
+    const m=cfgFor(), D=doc('rm_points_cfg',{}), A=doc('rm_awards',{}), nu={...cfgOf(m),...ch,by:CU.name,at:today()}, u={}, all=cScope==='on';
+    // m se aage har mahina saaf-saaf likho: declare wale aur (sirf ek mahina chuna ho to) baaki sab waise ke waise rahen
+    if(!D['2000-01']) u['2000-01']=cfgOf('2000-01');     // pehle ke mahine January ki setting se na badlein
+    const end=nextM([m,today().slice(0,7)].concat(Object.keys(D),Object.keys(A)).sort().pop()); for(let x=m;x<=end;x=nextM(x)) u[x]=x===m||(all&&!A[x])?nu:cfgOf(x);
+    try{ await mergeDoc('rm_points_cfg',u); await getDoc('rm_points_cfg',{},true); closeModal('plPop'); toast('✅ Saved — '+(all?mName(m)+' and after':'only '+mName(m)),'success'); if(curPage()==='scorecard') drawScore(); }catch(e){ toast('Could not save: '+(e.message||e),'error'); }
   }
   // 🎯 Har RM ka apna target
   function tgAsk(vals){
-    if(!isAdm()) return; const m=cfgFor(), C=cfgOf(m), L=cRows.map(r=>r.name).sort();
-    popup('🎯 RM targets',`<div class="pl-note">Targets for the whole month, from <b>${mName(m)}</b> onwards. Reaching the target = full points. Put <b>0</b> if this work is not part of that RM’s job.</div>
+    if(!isAdm()) return; if(!vals) cScope=''; const m=cfgFor(), C=cfgOf(m), L=cRows.map(r=>r.name).sort();
+    popup('🎯 RM targets',`${scopeHtml(m,'Targets are for the whole month. Reaching the target = full points. Put <b>0</b> if this work is not part of that RM’s job.<br>')}
       <div style="margin-bottom:10px"><button class="pl-b" id="pl-tsug" onclick="PLUS._tgSug()">✨ Suggest from each RM’s last 3 months</button> <span class="pl-s" id="pl-tst">Own average + 10%. You can change any number before saving.</span></div>
       <div class="pl-wrap" style="margin:0"><table class="pl-t"><thead><tr><th>RM</th>${PT.map(p=>`<th class="n">${p[1]} <span style="opacity:.7;font-weight:500">(${p[4]})</span></th>`).join('')}</tr></thead><tbody>${L.map(n=>{ const t=(vals&&vals[up(n)])||tgOf(n,C); return `<tr class="w" style="${wc(colRm(n))}"><td><b>${esc(n)}</b></td>${PT.map(p=>`<td class="n"><input type="number" class="pl-tg" data-r="${esc(up(n))}" data-k="${p[0]}" min="0" step="any" value="${t[p[0]]}" style="width:104px;padding:6px 8px;border:1.5px solid #cbd5e1;border-radius:8px;text-align:right;font-weight:600"></td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`,
       `<button class="btn btn-outline" style="margin-right:auto" onclick="PLUS._tgAsk(1)">↺ Default</button><button class="btn btn-outline" onclick="closeModal('plPop')">Cancel</button><button class="btn btn-primary" onclick="PLUS._tgSave()">💾 Save</button>`);
@@ -702,7 +712,7 @@ window.PLUS=(function(){
   async function tgSug(){                          // pichhle 3 mahine ka apna ausat + 10%; bahut chhota target na ho isliye kam se kam shuruaati target ka aadha
     const b=$('pl-tsug'), st=$('pl-tst'); b.disabled=true;
     try{
-      const m=cfgFor(), ty=cfgOf(m).types, ms=[1,2,3].map(i=>{ let x=m; for(let n=0;n<i;n++) x=dShift(x+'-01',-1).slice(0,7); return x; }).filter(x=>x<today().slice(0,7)), S={}, put=(n,k,x,v)=>{ n=up(n); const o=S[n]=S[n]||{}; (o[k]=o[k]||{})[x]=(o[k][x]||0)+v; };
+      const m=cfgFor(), ty=cfgOf(m).types, ms=[1,2,3].map(i=>{ let x=m; for(let n=0;n<i;n++) x=dShift(x+'-01',-1).slice(0,7); return x; }).filter(x=>x<today().slice(0,7)&&x>='2026-06'), S={}, put=(n,k,x,v)=>{ n=up(n); const o=S[n]=S[n]||{}; (o[k]=o[k]||{})[x]=(o[k][x]||0)+v; };
       if(!ms.length) throw new Error('No earlier month to compare');
       st.textContent='⏳ Reading brokerage…'; await ready(); const d=await fdb.collection('hr_data').doc('mfsip_by_month').get(), B=(d.exists&&d.data()&&d.data().data)||{}; cRows.forEach(r=>ms.forEach(x=>{ const v=(B[x]||{})[r.hr]; if(v&&+v.brok) put(r.name,'br',x,+v.brok); }));
       getMfBizEntries().forEach(e=>{ const x=String(e.date||'').slice(0,7); if(e.status!=='Approved'||!ms.includes(x)) return; const n=rmOf(e.rm,'mf'), a=+e.amount||0; if(ty.includes(e.type)) put(n,'sN',x,a); else if(e.type==='Redemption') put(n,'sN',x,-a); else if(e.type==='SIP') put(n,'nNc',x,1); else if(e.type==='SIP Stop') put(n,'nNc',x,-1); });
@@ -864,8 +874,8 @@ window.PLUS=(function(){
     _st:t=>{ sTab=t; renderSip(); },_sd:v=>{ sDays=+v; renderSip(); },_srm:v=>{ sRm=v; renderSip(); },_sh:v=>{ sHid=v; renderSip(); },_sx:sx,
     _dt:t=>{ dTab=t; lim['my-day']=0; renderDay(); },_dr:v=>{ dRm=v; dTab=''; renderDay(); },
     _bs:(i,j,v)=>bE(C=>C.pairs[i][j]=v),_bo:v=>bE(C=>C.on=v),_bx:i=>bE(C=>C.pairs.splice(i,1)),_ba:()=>bE(C=>C.pairs.push(['',''])),_bsave:bsave,_buddyTick:buddyTick,
-    _cm:v=>{ cM=v; renderScore(); },_cs:(t,k)=>{ cSort[t]=k; drawScore(); },_ct:k=>{ cTab=k; drawScore(); },_cx:cx,_cfgAsk:cfgAsk,_cfgSum:cfgSum,_cfgSave:cfgSave,_tgAsk:x=>tgAsk(x?Object.fromEntries(cRows.map(r=>[up(r.name),tgDef(r.name)])):null),_tgSave:tgSave,_tgSug:tgSug,_pend:x=>{ cPend=!!x; drawScore(); },_awAsk:awAsk,_awDo:awDo,_awUndo:awUndo,_awGive:awGive,
+    _cm:v=>{ cM=v; renderScore(); },_cs:(t,k)=>{ cSort[t]=k; drawScore(); },_ct:k=>{ cTab=k; drawScore(); },_cx:cx,_scope:v=>{ cScope=v; },_cfgAsk:cfgAsk,_cfgSum:cfgSum,_cfgSave:cfgSave,_tgAsk:x=>tgAsk(x?Object.fromEntries(cRows.map(r=>[up(r.name),tgDef(r.name)])):null),_tgSave:tgSave,_tgSug:tgSug,_pend:x=>{ cPend=!!x; drawScore(); },_awAsk:awAsk,_awDo:awDo,_awUndo:awUndo,_awGive:awGive,
     _bk:async k=>{ bkErr=''; banner(); renderBk(); const e=await backupNow(k); toast(e?'💾 Backup is done':(bkErr?'Backup failed: '+bkErr:'A backup is already running or already done today'),e?'success':'error'); },_bdl:bdl,_brs:brs,_brdo:brdo,_bkTick:bkTick,
     _seen:async id=>{ try{ await idxRef().set({data:{seen:id}},{merge:true}); bkIdx.seen=id; banner(); }catch(e){ toast('Could not save','error'); } },
-    _t:{people,families,dayItems,xAll,sipEnding,sipStopped,keepIds,get bk(){return bkIdx;}}};
+    _t:{cfg:cfgOf,people,families,dayItems,xAll,sipEnding,sipStopped,keepIds,get bk(){return bkIdx;}}};
 })();
