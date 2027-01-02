@@ -1243,8 +1243,9 @@ const BK = {
       let docCount=0;
       for(const col of this.COLLECTIONS){
         out.data[col]={};
-        const snap=await fdb.collection(col).get();
-        snap.forEach(doc=>{ out.data[col][doc.id]=doc.data(); docCount++; });
+        // roz ke apne-aap backup (crm_data/bkp_*) is file me dobara mat daalo
+        const docs = window.PLUS ? await PLUS.readDocs(col, true) : (await fdb.collection(col).get()).docs.filter(d=>!d.id.startsWith('bkp_')).map(d=>[d.id,d.data()]);
+        docs.forEach(([id,data])=>{ out.data[col][id]=data; docCount++; });
       }
       const blob=new Blob([JSON.stringify(out)],{type:'application/json'});
       const url=URL.createObjectURL(blob);

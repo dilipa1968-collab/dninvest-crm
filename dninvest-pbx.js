@@ -1757,6 +1757,30 @@ window.PBX = (function(){
       renderVerify();
     }catch(e){ body.innerHTML='<div class="pbx-err">Could not load: '+esc(e.message||e)+'</div>'; }
   }
+  /* ── 🏅 Mahine bhar ki verified calls RM-wise (RM Scorecard, dninvest-plus.js) ──
+     Har din wahi niyam jo upar Call Verification report me hai; sirf likhe hue call log gine jaate hain. */
+  async function monthStats(m, onDay){
+    const idx=await getMonth(m), arch=await loadArch('call_logs',m).catch(()=>[]);
+    if(!rmMapLoaded) await Promise.race([loadRmMap(), sleep(1500)]);
+    const by={}, S=n=>by[n]=by[n]||{n:0,ok:0,fam:0,oth:0,mob:0,try:0,bad:0,late:0,none:0,t:0,c:0,talk:0};
+    const me=myRm(), days=Object.keys(idx.cov).filter(d=>d.startsWith(m)).sort(), ids={}, perDay={};
+    const add=l=>{ if(!l||!l.client_id||l.seg==='lead'||ids[l.id]||!idx.cov[l.date]||isExcl(l.by,l.date)) return; ids[l.id]=1;
+      const seg=l.seg==='mf'?'mf':'equity', D=perDay[l.date]=perDay[l.date]||{}, k=seg+'|'+l.client_id; (D[k]=D[k]||[]).push(l); };
+    (DB.get('call_logs')||[]).forEach(add); (arch||[]).forEach(add);
+    for(const d of days){
+      if(onDay) onDay(d, days);
+      await sleep(0);
+      Object.keys(perDay[d]||{}).forEach(k=>{
+        const mf=k.startsWith('mf|'), id=k.slice(k.indexOf('|')+1), c=(mf?mfById():eqById())[id]; if(!c) return;
+        const rm=mf?mfRm(c.rm):String(c.rm||'').trim(); if(!rm || isExcl(rm,d) || (me && !sameRm(rm,me))) return;
+        const logs=perDay[d][k].sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
+        const v=mf ? mfVerdict(c,d,logs) : withFamily(verify('equity',c,d,logs[logs.length-1].ts), idx, d, famFromLogs(logs));
+        const s=S(rm.toUpperCase()); s.n++; s[v.k]++;
+      });
+      (idx.byDay[d]||[]).forEach(e=>{ if(isSys(e)) return; const n=agentName(e); if(!n||n==='—'||(me&&!sameRm(n,me))) return; const s=S(n.trim().toUpperCase()); s.t++; if(isConS(e.status)){ s.c++; s.talk+=e.dur_sec||0; } });
+    }
+    return {by, days};
+  }
   function renderVerify(){
     if(vTab==='orders') return renderOrders();
     const body=$('pbxv-body'); if(!body) return;
@@ -2215,5 +2239,5 @@ window.PBX = (function(){
           _pick:()=>$('pbx-file').click(), _br:i=>{ pvBr=i; paintBr(); }, _brName:renameBr,
           _tab:t=>{ pvTab=t; pvAll=false; renderList(); },
           _all:()=>{ pvAll=true; renderList(); },
-          _parseRow:parseRow,_verify:verify,_getMonth:getMonth,_decorate:decorate};
+          monthStats, _parseRow:parseRow,_verify:verify,_getMonth:getMonth,_decorate:decorate};
 })();

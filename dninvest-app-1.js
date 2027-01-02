@@ -13964,8 +13964,12 @@ async function saveTempAccess(){
     if(idx<0) return false;
     // Drop any existing entries for RMs shown in this modal (they're being re-set by this save);
     // entries for RMs not shown here (shouldn't normally happen) are left untouched.
-    const existing = (users[idx].tempAccess||[]).filter(t=>!allShownIds.includes(t.absentUserId));
-    users[idx].tempAccess = [...existing, ...selected];
+    const _was = users[idx].tempAccess||[];
+    const existing = _was.filter(t=>!allShownIds.includes(t.absentUserId));
+    // 2-Jan-2027: apne-aap mila buddy access — waisa hi chhoda to 'auto' rahe; Admin ne hataya to aaj dobara mat do
+    const _sel = selected.map(t=>{ const w=_was.find(x=>x.auto && x.absentUserId===t.absentUserId && x.expiry===t.expiry); return w?{...t,auto:true}:t; });
+    if(_was.some(t=>t.auto && allShownIds.includes(t.absentUserId) && !_sel.some(x=>x.absentUserId===t.absentUserId))) users[idx].buddySkip = typeof getISTDateStr==='function' ? getISTDateStr() : today;
+    users[idx].tempAccess = [...existing, ..._sel];
     targetName = users[idx].name;
     grantedNames = selected.map(s=>(users.find(u=>u.id===s.absentUserId)||{}).name||'').join(', ');
     finalTempAccess = users[idx].tempAccess;
@@ -14219,7 +14223,7 @@ function showSipDetails(id){
     <div class="pf-tiles">${pfTile('violet','📋','Running SIPs',d.length)}${pfTile('blue','📊','Average SIP','₹'+fmtNum(total/d.length))}${days.length?pfTile('amber','📅','SIP dates',days.join(', ')):''}</div>
     <div class="pf-h">Scheme-wise SIPs <span>${d.length}</span></div>`;
   d.forEach(x=>{
-    const meta=[x.folio?'Folio: '+x.folio:'', x.freq||'', x.trxn?'Trxn: '+x.trxn:''].filter(Boolean).join(' · ');
+    const meta=[x.folio?'Folio: '+x.folio:'', x.freq||'', x.trxn?'Trxn: '+x.trxn:'', x.end?(x.end>='2090'?'No end date':'Ends: '+fmtDate(x.end)):''].filter(Boolean).join(' · ');
     h += `<div class="pf-item" style="--c:${col(x.scheme)}">${pfAv(x.scheme)}
       <div class="pf-mid"><div class="pf-fund">${escapeHtml(x.scheme||'—')}</div>${meta?`<div class="pf-meta">${escapeHtml(meta)}</div>`:''}</div>
       <div class="pf-amt">₹${fmtNum(x.amount||0)}</div>
@@ -14507,7 +14511,20 @@ function parseSipExcel(rows){
     reg_amount: ['sipregisteredamount','registeredamount'],
     count:      ['sipcount'],
     day:        ['sipdate'],
-    trxn:       ['siptrxnno','siptransactionno','siptrxn','trxnno','transactionno']
+    trxn:       ['siptrxnno','siptransactionno','siptrxn','trxnno','transactionno'],
+    start:      ['sipstartdate','startdate'],
+    end:        ['sipenddate','enddate'],          // 2-Jan-2027: SIP khatam hone ka alert
+    rem:        ['remaininginstallments','remaininginstalments','remaininginst']
+  };
+  // "10-03-2027" / Excel date → "2027-03-10" ('' = tareekh nahi)
+  const isoD = v => {
+    const p=n=>String(n).padStart(2,'0');
+    if(v instanceof Date && !isNaN(v)) return v.getFullYear()+'-'+p(v.getMonth()+1)+'-'+p(v.getDate());
+    if(typeof v==='number' && v>20000 && v<500000){ const d=new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5); return d.getUTCFullYear()+'-'+p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate()); }
+    const s=String(v==null?'':v).trim(); let m;
+    if(m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/)) return m[3]+'-'+p(m[2])+'-'+p(m[1]);
+    if(m=s.match(/^(\d{4})-(\d{2})-(\d{2})/)) return m[0];
+    return '';
   };
   let hdrIdx=-1, colMap={};
   for(let i=0; i<Math.min(rows.length,15); i++){
@@ -14563,7 +14580,10 @@ function parseSipExcel(rows){
       day:    String(at(r,'day')||'').trim(),
       folio:  String(at(r,'folio')||'').trim(),
       freq:   String(at(r,'freq')||'').trim(),
-      trxn:   String(at(r,'trxn')||'').trim()
+      trxn:   String(at(r,'trxn')||'').trim(),
+      start:  isoD(at(r,'start')),
+      end:    isoD(at(r,'end')),
+      rem:    parseInt(at(r,'rem'))||0
     });
   });
   Object.values(sipMap).forEach(v => v.sip_details.sort((a,b)=>(b.amount||0)-(a.amount||0)));
@@ -15211,14 +15231,15 @@ async function doImport(){
       });
       return out;
     };
-    const finalById = {};
+    const finalById = {}, _closedL = []; let _oldTot = 0;
     existing.forEach(c=> finalById[c.id] = c);
     newClients.forEach(c=> finalById[c.id] = c);
     Object.keys(finalById).forEach(id=>{
       const oldD = oldSipById[id] || [];
       const newD = Array.isArray(finalById[id].sip_details) ? finalById[id].sip_details : [];
       if(!oldD.length && !newD.length) return;
-      const ok = dkeys(oldD), nk = dkeys(newD);
+      const ok = dkeys(oldD), nk = dkeys(newD); _oldTot += ok.size;
+      const _fresh = [...nk.keys()].filter(k=>!ok.has(k)).length;
       nk.forEach((nx,k)=>{
         if(!ok.has(k)){ sipAdded++; }
         else {
@@ -15226,8 +15247,9 @@ async function doImport(){
           if((Number(ox.amount)||0)!==(Number(nx.amount)||0) || String(ox.day||'')!==String(nx.day||'')) sipUpdated++;
         }
       });
-      ok.forEach((ox,k)=>{ if(!nk.has(k)) sipClosed++; });
+      ok.forEach((ox,k)=>{ if(!nk.has(k)){ sipClosed++; const _c=finalById[id]; _closedL.push({cid:id, name:_c.name||'', rm:_c.rm||'', scheme:ox.scheme||'', amount:Number(ox.amount)||0, day:ox.day||'', trxn:ox.trxn||'', end:ox.end||'', fresh:_fresh}); } });
     });
+    try{ if(window.PLUS) PLUS.sipClosed(_closedL, _oldTot); }catch(e){ console.log('sip closed list err',e); }   // 🔔 band hui SIP ki list
   }
   
   // newClients contains only touched/new records; setClientsBulk merges
