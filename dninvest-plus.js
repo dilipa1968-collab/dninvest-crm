@@ -539,7 +539,7 @@ window.PLUS=(function(){
     const box=$('pl-scorecard'), months=[]; for(let d=new Date(today().slice(0,7)+'-01T12:00:00'),i=0;i<12;i++){ const m=d.getFullYear()+'-'+pad(d.getMonth()+1); if(m<'2026-06') break; months.push(m); d.setMonth(d.getMonth()-1); }
     if(!cM) cM=months[0];
     box.innerHTML=`<div class="pl-bar"><select onchange="PLUS._cm(this.value)">${months.map(m=>`<option value="${m}" ${m===cM?'selected':''}>${new Date(m+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</option>`).join('')}</select>${isAdm()?'<button class="btn btn-outline" onclick="PLUS._cx()">⬇️ Excel</button>':''}<span id="pl-cst" class="pl-s"></span></div><div id="pl-cb"><div class="pl-empty">⏳ Calculating…</div></div>`;
-    const run=++cRun, m=cM, st=$('pl-cst'), N=await getLiveHrNames().catch(()=>[]), us=staff(), R={};      // 2-Jan-2027 (Dilip): sabhi RM ka scorecard sabhi ko dikhe
+    const run=++cRun, m=cM, st=$('pl-cst'), N=await getLiveHrNames().catch(()=>[]), us=staff().filter(u=>!['DILIP','OFFICE'].includes(up(u.name))), R={};      // Dilip / Office RM nahi hain      // 2-Jan-2027 (Dilip): sabhi RM ka scorecard sabhi ko dikhe
      us.forEach(u=>R[up(u.name)]={name:u.name.trim(),hr:matchHrName(u,N)});
     const G=(rm,seg)=>R[up(rmOf(rm,seg))];
     const num=(r,k,v)=>{ if(r) r[k]=(r[k]||0)+v; };
