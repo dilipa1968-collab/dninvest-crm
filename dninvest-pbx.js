@@ -156,6 +156,19 @@ window.PBX = (function(){
   const canUse = () => { const u=cur(); return !!u && (u.role==='admin' || u.role==='backoffice' || u.backoffice_access===true); };
   const clean = v => String(v==null?'':v).replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();
   const mob10 = v => { let d=String(v||'').replace(/\D/g,''); if(d.length>10) d=d.slice(-10); return d.length===10 ? d : ''; };
+  // 2-Jan-2027: voice logger dial kiye number ke shuru ke ank kha jaata hai (8709568091 → 709568091 / 9568091).
+  // Aakhri 7-9 ank se pehchano — sirf tab jab CRM me us par khatam hone wala EK HI number ho.
+  const tailOf = e => { if(e.mobile) return ''; const d=String(e.number||'').replace(/\D/g,''); return d.length>=7 && d.length<=9 && !DEFAULT_LINES[d.slice(-7)] ? d : ''; };
+  let _tlAt=0, _tl={};
+  function tailFull(t, also){                   // '709568091' → '8709568091' ; pakka na ho to ''
+    if(Date.now()-_tlAt>15000){ _tlAt=Date.now(); _tl={};
+      const add=m=>{ m=mob10(m); if(m) [7,8,9].forEach(n=>{ const k=m.slice(-n); (_tl[k]=_tl[k]||new Set()).add(m); }); };
+      [].concat(DB.get('eq_clients')||[], DB.get('mf_clients')||[], Object.values(DB.get('leads')||{})).forEach(c=>{ if(c){ add(c.mobile); add(c.alt_mobile); } });
+      (DB.get('call_logs')||[]).forEach(l=>{ if(l && l.fam_mobile) add(l.fam_mobile); });
+    }
+    const x=new Set(_tl[t]||[]); if(also) x.add(also);
+    return x.size===1 ? [...x][0] : '';
+  }
   const normCode = v => String(v==null?'':v).replace(/\s+/g,'').toUpperCase().replace(/^0+(?=\d)/,'');
   const nf = n => (+n||0).toLocaleString('en-IN');
   const sleep = ms => new Promise(r=>setTimeout(r,ms));
@@ -180,6 +193,8 @@ window.PBX = (function(){
     return src.some(t=>/s2kid/i.test(t)) ? 'Click-to-call' : (src[0]||'');
   };
   const lineTx = e => { const n=offNo(e); return n ? ' ☎ '+n : ''; };
+  // SMS (OTP waghera) call nahi hai — pehle save ho chuke bhi mat gino
+  const isSms = e => !!e && !e.mobile && !String(e.number||'').trim() && !(+e.dur_sec) && /^unknown$/i.test(e.status||'');
   const isSys = e => !!(e && (e.system || /post_trade/i.test(e.trunk||'') || /post_trade/i.test(e.agent||'')));
 
   // ── Styles (sirf PBX popups ke liye, ek baar inject) ─────────────────────
@@ -507,6 +522,7 @@ window.PBX = (function(){
     for(let i=hd.i+1;i<rows.length;i++){
       const r=rows[i]; const id=clean(g(r,'call id'));
       if(!/^\d+$/.test(id)){ if(r.filter(x=>clean(x)).length>=5) bad++; continue; }
+      if(/^sms$/i.test(clean(g(r,'data type')))) continue;      // SMS = call nahi
       const dt=parseDT(g(r,'call start time')); if(!dt){ bad++; continue; }
       const dir=/^in/i.test(clean(g(r,'call type'))) ? 'Incoming' : 'Outgoing';
       const num=clean(dir==='Incoming' ? g(r,'caller no') : g(r,'called no')).replace(/\D/g,'');
@@ -792,6 +808,7 @@ window.PBX = (function(){
       c.matches=[]; c.match_by='';
       if(c.pbx_code && byCode[normCode(c.pbx_code)]){ c.matches=byCode[normCode(c.pbx_code)].slice(); c.match_by='code'; }
       // Code se Equity mila — usi mobile wala MF record bhi jodo (same insaan)
+      if(!c.mobile){ const t=tailOf(c), full=t&&tailFull(t); if(full && !(c.match_by==='code' && !(byMob[full]||[]).some(x=>c.matches.some(y=>y.seg===x.seg&&y.id===x.id)))) c.mobile=full; }   // adhoora number
       if(c.mobile && byMob[c.mobile]){
         const have=new Set(c.matches.map(x=>x.seg+'|'+x.id));
         const extra=byMob[c.mobile].filter(x=>!have.has(x.seg+'|'+x.id) && (c.match_by!=='code' || x.seg==='mf'));
@@ -1070,10 +1087,10 @@ window.PBX = (function(){
   const loading = {};
 
   function buildIdx(entries){
-    const byKey={}, byMob={}, byCode={}, cov={}, byCall={}, since={}, shared=[];
+    const byKey={}, byMob={}, byCode={}, cov={}, byCall={}, since={}, shared=[], byTail={};
     const push=(map,k,e)=>{ (map[k]=map[k]||[]).push(e); };
     (entries||[]).forEach(e=>{
-      if(!e || !e.date) return;
+      if(!e || !e.date || isSms(e)) return;
       const t0=e.time||'';
       if(t0){ const c=cov[e.date]=cov[e.date]||{from:t0,to:t0,calls:0}; if(t0<c.from)c.from=t0; if(t0>c.to)c.to=t0; c.calls++; }
       Object.keys(LATE_LINE).forEach(N=>{ const L=LATE_LINE[N];
@@ -1082,10 +1099,15 @@ window.PBX = (function(){
       if(isSys(e)) return;            // post-trade auto call — RM call nahi, match me mat gino
       (e.client_keys||[]).forEach(k=>push(byKey,k+'|'+e.date,e));
       if(e.mobile) push(byMob,e.mobile+'|'+e.date,e);
+      else if(!e.pbx_code){ const t=tailOf(e); if(t) push(byTail,t.slice(-7)+'|'+e.date,e); }   // code ho to code hi pakka hai
       if(e.pbx_code) push(byCode,normCode(e.pbx_code)+'|'+e.date,e);
       if(e.call_id) byCall[String(e.call_id)]=e;
     });
-    return {byKey,byMob,byCode,cov,byCall,since,shared,entries:entries||[]};
+    return {byKey,byMob,byTail,byCode,cov,byCall,since,shared,entries:(entries||[]).filter(e=>!isSms(e))};
+  }
+  // Is number ki calls — poora number + adhoora (aakhri ank) wali
+  function callsOfMob(idx, m, date){
+    return (idx.byMob[m+'|'+date]||[]).concat((idx.byTail[m.slice(-7)+'|'+date]||[]).filter(e=>tailFull(tailOf(e),m)===m));
   }
   /* ── Device cache (16-Dec-2026) ────────────────────────────────────────
      "Clear Cache" button sirf localStorage saaf karta hai — uske baad har
@@ -1217,7 +1239,7 @@ window.PBX = (function(){
   function lookupCalls(idx, seg, c, date){
     const out={}; const add=a=>(a||[]).forEach(e=>{ out[e.id]=e; });
     add(idx.byKey[seg+'|'+c.id+'|'+date]);
-    [c.mobile,c.alt_mobile].forEach(m=>{ const k=mob10(m); if(k) add(idx.byMob[k+'|'+date]); });
+    [c.mobile,c.alt_mobile].forEach(m=>{ const k=mob10(m); if(k) add(callsOfMob(idx,k,date)); });
     if(seg==='equity' && c.code) add(idx.byCode[normCode(c.code)+'|'+date]);
     if(seg==='mf') eqTwins(c).forEach(t=>add(lookupCalls(idx,'equity',t,date)));
     return Object.values(out).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
@@ -1283,7 +1305,7 @@ window.PBX = (function(){
       const via=(m && (m.name||m.code)) || f.name || f.mobile;
       const add=e=>{ if(isSys(e) || !isConS(e.status)) return; if(!out[e.id]) out[e.id]={...e, _via:via}; };
       if(m) lookupCalls(idx,'equity',m,date).forEach(add);
-      if(f.mobile) (idx.byMob[f.mobile+'|'+date]||[]).forEach(add);
+      if(f.mobile) callsOfMob(idx,f.mobile,date).forEach(add);
     });
     return Object.values(out).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   }
