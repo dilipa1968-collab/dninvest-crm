@@ -108,7 +108,7 @@ window.PLUS=(function(){
     .pl-fam .ttl{font-weight:800;color:var(--navy);flex:1 1 230px}
     .pl-fam .v{text-align:right;min-width:125px;white-space:nowrap}.pl-fam .v b{display:block;font-size:.95rem;color:var(--navy)}
     #plBanner,[id^="pl-"],#plFamBox .pl-wrap,#plPop .modal-body{text-transform:none}
-    #pl-scorecard .pl-t thead th,#pl-scorecard .pl-t td{padding-left:7px;padding-right:7px}
+    #pl-scorecard .pl-sc thead th{position:static}
     body.no-cx .pl-adm{display:none!important}
     /* 🎨 Line wala saaf look (2-Jan-2027, Dilip): ek client / RM = ek line, halka watercolor rang. --a = rang (r,g,b), --t = gehra text */
     .pl-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:3px}
@@ -533,39 +533,114 @@ window.PLUS=(function(){
       bEdit=null; await getDoc('buddy_cfg',BUDDY,true); toast('✅ Saved','success'); renderBuddy(); buddyTick(true); }catch(e){ toast('Could not save: '+(e.message||e),'error'); } }
 
   // ══ 5. 🏅 SCORECARD ═════════════════════════════════════════════════════
-  let cM='', cRun=0, cRows=[], cSort='ok';
+  let cM='', cRun=0, cRows=[], cTab='pts', cBad=false, cSort={calls:'ok',mf:'sT',sip:'nT'};
   const isLate=r=>{ if(r.status==='Late') return true; if(r.status!=='Present'||!r.in) return false; const [h,m]=r.in.split(':').map(Number), sat=new Date(r.date+'T00:00:00').getDay()===6; return h*60+m>=(sat?616:540); };   // HR Portal wala hi niyam
   async function renderScore(){
     const box=$('pl-scorecard'), months=[]; for(let d=new Date(today().slice(0,7)+'-01T12:00:00'),i=0;i<12;i++){ const m=d.getFullYear()+'-'+pad(d.getMonth()+1); if(m<'2026-06') break; months.push(m); d.setMonth(d.getMonth()-1); }
     if(!cM) cM=months[0];
-    box.innerHTML=`<div class="pl-bar"><select onchange="PLUS._cm(this.value)">${months.map(m=>`<option value="${m}" ${m===cM?'selected':''}>${new Date(m+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</option>`).join('')}</select>${isAdm()?'<button class="btn btn-outline" onclick="PLUS._cx()">⬇️ Excel</button>':''}<span id="pl-cst" class="pl-s"></span></div><div id="pl-cb"><div class="pl-empty">⏳ Calculating…</div></div>`;
+    box.innerHTML=`<div class="pl-bar"><select onchange="PLUS._cm(this.value)">${months.map(m=>`<option value="${m}" ${m===cM?'selected':''}>${new Date(m+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</option>`).join('')}</select>${isAdm()?'<button class="btn btn-outline" onclick="PLUS._cx()">⬇️ Excel</button>':''}<span id="pl-cst" class="pl-s"></span></div><div class="pl-chips" id="pl-ctabs"></div><div id="pl-cb"><div class="pl-empty">⏳ Calculating…</div></div>`;
     const run=++cRun, m=cM, st=$('pl-cst'), N=await getLiveHrNames().catch(()=>[]), us=staff().filter(u=>!['DILIP','OFFICE'].includes(up(u.name))), R={};      // Dilip / Office RM nahi hain      // 2-Jan-2027 (Dilip): sabhi RM ka scorecard sabhi ko dikhe
      us.forEach(u=>R[up(u.name)]={name:u.name.trim(),hr:matchHrName(u,N)});
     const G=(rm,seg)=>R[up(rmOf(rm,seg))];
     const num=(r,k,v)=>{ if(r) r[k]=(r[k]||0)+v; };
-    getMfBizEntries().forEach(e=>{ if((e.status||'Pending')!=='Approved'||String(e.date||'').slice(0,7)!==m) return; const r=G(e.rm,'mf'), a=+e.amount||0; if(e.type==='SIP'){ num(r,'sipN',1); num(r,'sipA',a); } else if(RMSUM.SALES_TYPES.includes(e.type)) num(r,'mfA',a); });
-    getEqDematEntries().forEach(e=>{ if((e.status||'Pending')==='Approved'&&String(e.date||'').slice(0,7)===m) num(G(e.opening_rm||e.rm,'eq'),'dm',1); });
+    // Approved aur Pending alag-alag (Declined kahin nahi). s=sales r=redemption n=new SIP x=SIP stop
+    const inM=e=>String(e.date||'').slice(0,7)===m, stt=e=>e.status==='Approved'?'A':e.status==='Declined'?'':'P';
+    getMfBizEntries().forEach(e=>{ const z=stt(e); if(!z||!inM(e)) return; const r=G(e.rm,'mf'), a=+e.amount||0, k=e.type==='SIP'?'n':e.type==='SIP Stop'?'x':e.type==='Redemption'?'r':RMSUM.SALES_TYPES.includes(e.type)?'s':''; if(!k) return; num(r,k+z,a); num(r,k+z+'c',1); });
+    getEqDematEntries().forEach(e=>{ const z=stt(e); if(z&&inM(e)) num(G(e.opening_rm||e.rm,'eq'),z==='A'?'dm':'dmP',1); });
     const fail=[];
     const hr=(async()=>{ try{ await ready(); const g=k=>fdb.collection('hr_data').doc(k).get().then(d=>(d.exists&&d.data()&&d.data().data)||{}); const [A,B]=await Promise.all([g('attendance'),g('mfsip_by_month')]);
       Object.values(R).forEach(r=>{ const L=(A[r.hr]||[]).filter(x=>x.date&&x.date.startsWith(m)&&x.date<=today()); r.att=L.length>0; r.pr=L.filter(x=>PRES.includes(x.status)).length; r.hf=L.filter(x=>x.status==='Half day').length; r.lt=L.filter(isLate).length; r.ab=L.filter(x=>(x.status==='Absent'||x.status==='Leave')&&!_holidaySet.has(x.date)).length; const b=(B[m]||{})[r.hr]; if(b&&b.brok!=null) r.br=+b.brok||0; }); }catch(e){ console.log('score hr err',e); fail.push('attendance and brokerage'); } })();
     const pb=(async()=>{ try{ if(!window.PBX||!PBX.monthStats) return; const S=await PBX.monthStats(m,(d,ds)=>{ if(run===cRun) st.textContent=`Checking calls: day ${ds.indexOf(d)+1} of ${ds.length}`; },true); Object.keys(S.by).forEach(k=>{ if(R[k]) R[k].c=S.by[k]; }); R.__d=S.days.length; }catch(e){ console.log('score pbx err',e); fail.push('calls'); } })();
-    await Promise.all([hr,pb]); if(run!==cRun||curPage()!=='scorecard') return;
+    await Promise.all([hr,pb,getDoc('rm_awards',{},true)]); if(run!==cRun||curPage()!=='scorecard') return;
     const days=R.__d||0; delete R.__d; st.innerHTML=fail.length?`<span style="color:#b91c1c;font-weight:700">⚠️ Could not load: ${fail.join(', ')}. Please try again.</span>`:`📞 PBX files available for ${days} day(s) of this month`;
+    cBad=fail.length>0;
     const ZERO={n:0,ok:0,fam:0,bad:0,c:0,talk:0};
     cRows=Object.values(R).map(r=>{ const c=r.c||(days&&!['MEGHA','ANJALI'].includes(up(r.name))?ZERO:null);   // Megha / Anjali: PBX me na ho to 'pata nahi', zero nahi
-      return {...r, n:c?c.n:null, ok:c?c.ok+c.fam:null, pct:c&&c.n?Math.round(100*(c.ok+c.fam)/c.n):null, bad:c?c.bad:null, con:c?c.c:null, talk:c?c.talk:null}; }); drawScore();
+      return {...r, n:c?c.n:null, ok:c?c.ok+c.fam:null, pct:c&&c.n?Math.round(100*(c.ok+c.fam)/c.n):null, bad:c?c.bad:null, con:c?c.c:null, talk:c?c.talk:null}; });
+    cRows.forEach(r=>{ ['s','r','n','x'].forEach(k=>['','c'].forEach(q=>{ r[k+'A'+q]=r[k+'A'+q]||0; r[k+'P'+q]=r[k+'P'+q]||0; r[k+'T'+q]=r[k+'A'+q]+r[k+'P'+q]; })); r.sN=r.sA-r.rA; r.nN=r.nA-r.xA; r.nNc=r.nAc-r.xAc; r.dm=r.dm||0; });
+    drawScore();
   }
-  const CC=[['n','Clients called','Different clients logged in the CRM, counted day by day'],['ok','✅ Verified','Found in the PBX (own call or family member)'],['pct','Verified %',''],['bad','❌ Not in PBX',''],['con','Connected calls','All connected PBX calls by this RM'],['talk','Talk time',''],['sipN','New SIPs','Approved only'],['sipA','SIP amount','Approved only'],['mfA','MF sales','Lumpsum, additional buy, switch, STP, SIP bounce buy — approved only'],['dm','Demat opened','Approved only'],['br','Brokerage','From the HR Portal, once the month’s file is applied'],['pr','Present days','Includes half days'],['lt','Late days','HR Portal rule: 9:00 AM, Saturday 10:16 AM'],['ab','Absent days','']];
   const hms=s=>{ const h=Math.floor(s/3600), m=Math.round((s%3600)/60); return h?`${h}h ${m}m`:`${m}m`; };
-  const cv=(r,k)=>{ const v=r[k]; if(['pr','lt','ab'].includes(k)) return r.att?nf(v):'—'; if(v==null) return ['n','ok','bad','con','talk','pct','br'].includes(k)?'—':'0'; return k==='pct'?v+'%':k==='talk'?hms(v):['sipA','mfA','br'].includes(k)?'₹'+nf(Math.round(v)):nf(v); };
-  function drawScore(){
-    const L=cRows.slice().sort((a,b)=>((b[cSort]==null?-1:b[cSort])-(a[cSort]==null?-1:a[cSort]))||a.name.localeCompare(b.name)), low=['bad','lt','ab'], best={};
-    if(L.length>1) CC.forEach(([k])=>{ if(low.includes(k)) return; const m=Math.max(...L.map(r=>r[k]==null?-1:r[k])); if(m>0) best[k]=m; });
-    const T={att:true}; CC.forEach(([k])=>{ const a=L.map(r=>r[k]).filter(v=>v!=null); T[k]=a.length?a.reduce((x,y)=>x+y,0):null; }); T.pct=T.n?Math.round(100*T.ok/T.n):null;
-    $('pl-cb').innerHTML=`<div class="pl-wrap"><table class="pl-t"><thead><tr><th>RM</th>${CC.map(([k,t,h])=>`<th class="n" style="cursor:pointer" title="${esc(h||'Click to sort')}" onclick="PLUS._cs('${k}')">${t}${cSort===k?' ▼':''}</th>`).join('')}</tr></thead><tbody>${L.map(r=>`<tr class="w" style="${wc(colRm(r.name))}"><td><b>${esc(r.name)}</b>${!isAdm()&&up(r.name)===up(CU.name)?' <span class="pl-s">(You)</span>':''}</td>${CC.map(([k])=>`<td class="n" style="${best[k]&&r[k]===best[k]?'color:#047857;font-weight:800':low.includes(k)&&r[k]?'color:#b91c1c':''}">${cv(r,k)}</td>`).join('')}</tr>`).join('')}</tbody>${L.length>1?`<tfoot><tr><td>TOTAL</td>${CC.map(([k])=>`<td class="n">${cv(T,k)}</td>`).join('')}</tr></tfoot>`:''}</table></div>
-      <p class="pl-s">${L.length>1?'Green number = best in that column. ':''}“—” means the data is not available: no PBX file, calls made from a mobile that is not in the PBX, or brokerage not applied yet. Click a heading to sort.</p>`;
+  const rup=v=>(v<0?'−₹':'₹')+nf(Math.abs(Math.round(v)));
+  const Q=v=>v==null?'—':nf(v), fm=v=>v?rup(v):'—', fs=k=>(v,r)=>r[k+'c']?`${nf(r[k+'c'])} <span class="pl-s">· ${rup(v)}</span>`:'—', at=(v,r)=>r.att?nf(v):'—';
+  // col = [key, naam, samjhao, format, low?, group]
+  const COLS={
+    calls:[['n','Clients called','Clients logged in the CRM, counted day by day',Q],['ok','✅ Verified','Found in the PBX (own call or family member)',Q],['pct','Verified %','',v=>v==null?'—':v+'%'],['bad','❌ Not in PBX','',Q,1],['con','Connected calls','All connected PBX calls by this RM',Q],['talk','Talk time','',v=>v==null?'—':hms(v)],['dm','Demat opened','Approved. Pending ones are shown in brackets.',(v,r)=>nf(v)+(r.dmP?` <span class="pl-s">(+${nf(r.dmP)} pending)</span>`:'')],['br','Brokerage','From the HR Portal, once the month’s file is applied',v=>v==null?'—':rup(v)],['pr','Present days','Includes half days',at],['lt','Late days','HR Portal rule: 9:00 AM, Saturday 10:16 AM',at,1],['ab','Absent days','',at,1]],
+    mf:[['sA','Approved','',fm,0,'💰 MF sales'],['sP','Pending','Not approved yet',fm,2,'💰 MF sales'],['sT','Total','Approved + Pending',fm,0,'💰 MF sales'],['rA','Approved','',fm,1,'📤 Redemption'],['rP','Pending','Not approved yet',fm,2,'📤 Redemption'],['rT','Total','Approved + Pending',fm,1,'📤 Redemption'],['sN','Net approved','Approved sales − approved redemption. This is used for points.',v=>v?rup(v):'0',0,'= Net']],
+    sip:[['nA','Approved','',fs('nA'),0,'🔁 New SIP'],['nP','Pending','Not approved yet',fs('nP'),2,'🔁 New SIP'],['nT','Total','Approved + Pending',fs('nT'),0,'🔁 New SIP'],['xA','Approved','',fs('xA'),1,'🛑 SIP stop'],['xP','Pending','Not approved yet',fs('xP'),2,'🛑 SIP stop'],['xT','Total','Approved + Pending',fs('xT'),1,'🛑 SIP stop'],['nN','Net approved','Approved new SIPs − approved SIP stops. The number is used for points.',(v,r)=>`${r.nNc<0?'−':''}${nf(Math.abs(r.nNc))} <span class="pl-s">· ${rup(v)}</span>`,0,'= Net']]
+  };
+  const you=r=>!isAdm()&&up(r.name)===up(CU.name)?' <span class="pl-s">(You)</span>':'';
+  function scTable(t){
+    const C=COLS[t], sk=cSort[t], L=cRows.slice().sort((a,b)=>((b[sk]==null?-1e15:b[sk])-(a[sk]==null?-1e15:a[sk]))||a.name.localeCompare(b.name)), best={};
+    if(L.length>1) C.forEach(c=>{ if(c[4]) return; const m=Math.max(...L.map(r=>r[c[0]]==null?-1:r[c[0]])); if(m>0) best[c[0]]=m; });
+    const T={att:true}; L.forEach(r=>Object.keys(r).forEach(k=>{ if(typeof r[k]==='number') T[k]=(T[k]||0)+r[k]; })); T.pct=T.n?Math.round(100*T.ok/T.n):null;
+    const gs=[]; C.forEach(c=>{ if(!c[5]) return; const g=gs[gs.length-1]; g&&g[0]===c[5]?g[1]++:gs.push([c[5],1]); });
+    const edge=i=>C[i][5]&&(!i||C[i-1][5]!==C[i][5])?'border-left:1px solid #cbd5e1;':'';
+    return `<div class="pl-wrap"><table class="pl-t pl-sc"><thead>${gs.length?`<tr><th rowspan="2">RM</th>${gs.map(g=>`<th colspan="${g[1]}" style="text-align:center;border-left:1px solid rgba(255,255,255,.25)">${g[0]}</th>`).join('')}</tr><tr>`:'<tr><th>RM</th>'}${C.map(([k,n,h])=>`<th class="n" style="cursor:pointer" title="${esc(h||'Click to sort')}" onclick="PLUS._cs('${t}','${k}')">${n}${sk===k?' ▼':''}</th>`).join('')}</tr></thead><tbody>
+      ${L.map(r=>`<tr class="w" style="${wc(colRm(r.name))}"><td><b>${esc(r.name)}</b>${you(r)}</td>${C.map((c,i)=>`<td class="n" style="${edge(i)}${best[c[0]]&&r[c[0]]===best[c[0]]?'color:#047857;font-weight:800':c[4]===1&&r[c[0]]?'color:#b91c1c':c[4]===2&&r[c[0]]?'color:#b45309':/^[sn]N$/.test(c[0])&&r[c[0]]<0?'color:#b91c1c;font-weight:800':''}">${c[3](r[c[0]],r)}</td>`).join('')}</tr>`).join('')}</tbody>
+      ${L.length>1?`<tfoot><tr><td>TOTAL</td>${C.map((c,i)=>`<td class="n" style="${edge(i)}">${c[3](T[c[0]]==null?null:T[c[0]],T)}</td>`).join('')}</tr></tfoot>`:''}</table></div>`;
   }
-  function cx(){ if(!isAdm()) return; dnXlsx('RM_Scorecard_'+cM+'.xlsx','RM Scorecard — '+cM,[{header:'RM',width:14}].concat(CC.map(c=>({header:c[1].replace(/^[^\w]+ /,''),width:13}))),cRows.map(r=>[r.name].concat(CC.map(([k])=>['talk','pct'].includes(k)||(r[k]==null)||(['pr','lt','ab'].includes(k)&&!r.att)?cv(r,k):r[k])))); }
+  // ── 🏆 Points + awards (2-Jan-2027, Dilip) — January 2027 se ──
+  const AW_FROM='2027-01', GATE=90;
+  const PT=[['br','Brokerage',30,r=>r.br,rup],['sN','MF net sales',15,r=>r.sN,rup],['nNc','Net SIPs',15,r=>r.nNc,nf],['ok','Verified calls',15,r=>r.ok,nf],['talk','Talk time',10,r=>r.talk,hms]];
+  const AWD={rm:['🏆','RM of the Month','₹2,000 voucher + trophy'],call:['📞','Calling Star','₹1,000 voucher'],sip:['🔁','SIP Star','₹1,000 voucher']};
+  const mName=m=>new Date(m+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+  const one=v=>(Math.round(v*10)/10).toFixed(1);
+  function points(){
+    const A=doc('rm_awards',{}), pm=dShift(cM+'-01',-1).slice(0,7), prev=((A[pm]||{}).w||[]).find(x=>x.k==='rm'), mx={};
+    PT.forEach(p=>mx[p[0]]=Math.max(0,...cRows.map(r=>p[3](r)||0)));
+    const L=cRows.map(r=>{ const q={r,p:{}}; PT.forEach(p=>{ q.p[p[0]]=mx[p[0]]>0?p[2]*Math.max(0,p[3](r)||0)/mx[p[0]]:0; }); q.p.day=r.att&&r.pr?Math.max(0,15-r.lt):0; q.t=Object.values(q.p).reduce((a,b)=>a+b,0);
+      const mobile=['MEGHA','ANJALI'].includes(up(r.name))&&!r.n;                      // inki calls PBX me nahi aayi to shart nahi
+      q.no=prev&&up(prev.rm)===up(r.name)?'Won last month':mobile?'':r.pct==null?'No call log in PBX days':r.pct<GATE?`Verified ${r.pct}% — needs ${GATE}%`:''; return q; }).sort((a,b)=>b.t-a.t||a.r.name.localeCompare(b.r.name));
+    const W=[], used=new Set(), pick=(k,l,f)=>{ const x=l.find(y=>!used.has(y.r.name)); if(x){ used.add(x.r.name); W.push({k,rm:x.r.name,val:f(x)}); } };
+    pick('rm',L.filter(x=>!x.no&&x.t>0),x=>one(x.t)+' points');
+    pick('call',L.filter(x=>x.r.ok>0).sort((a,b)=>b.r.ok-a.r.ok),x=>nf(x.r.ok)+' verified calls');
+    pick('sip',L.filter(x=>x.r.nNc>0).sort((a,b)=>b.r.nNc-a.r.nNc||b.r.nN-a.r.nN),x=>nf(x.r.nNc)+' net SIPs');
+    return {L,W,mx};
+  }
+  function ptsHtml(){
+    const {L,W,mx}=points(), A=doc('rm_awards',{}), D=A[cM], cur=today().slice(0,7), live=cM>=cur, trial=cM<AW_FROM, show=D?D.w:W;
+    const head=D?`🎉 Winners of ${mName(cM)}`:trial?`🧪 Trial for ${mName(cM)} <small>Who would have won. Awards start from January 2027.</small>`:live?`🏁 Leading now — ${mName(cM)} <small>This changes until the month ends</small>`:`⏳ ${mName(cM)} — result not declared yet`;
+    const win=`<div class="pl-h">${head}</div><div class="pl-wrap"><table class="pl-t"><tbody>${['rm','call','sip'].map(k=>{ const x=show.find(y=>y.k===k), a=AWD[k]; return `<tr class="w" style="${wc({rm:'lemon',call:'blue',sip:'mint'}[k])}"><td style="width:230px;font-weight:700">${a[0]} ${a[1]}</td><td style="font-size:1rem;font-weight:800;color:var(--navy)">${x?esc(x.rm):'—'}</td><td>${x?esc(x.val):'<span class="pl-s">Nobody yet</span>'}</td><td class="pl-s">🎁 ${esc((x&&x.gift)||a[2])}</td></tr>`; }).join('')}</tbody></table></div>`;
+    const btn=isAdm()&&!trial&&!live?(D?`<button class="pl-b" onclick="PLUS._awUndo()">↩️ Cancel this result</button>`:`<button class="btn btn-primary" style="margin-bottom:12px" onclick="PLUS._awAsk()">🎉 Declare winners</button>`):'';
+    const K=PT.map(p=>[p[0],p[1],p[2]]).concat([['day','On time',15]]), med=['🥇','🥈','🥉']; let rk=0;
+    const tip=(q,k)=>{ const p=PT.find(x=>x[0]===k); if(!p) return q.r.att?`${q.r.lt} late day(s): 15 − ${q.r.lt}`:'No attendance'; const v=p[3](q.r); return v==null?'No data':`${p[4](v)} · best ${p[4](mx[k])}`; };
+    const rows=L.map(q=>{ const ok=!q.no&&q.t>0, n=ok?rk++:-1; return `<tr class="w" style="${wc(colRm(q.r.name))}"><td style="width:54px;font-size:1rem">${ok?(med[n]||n+1):'—'}</td><td><b>${esc(q.r.name)}</b>${you(q.r)}</td><td style="min-width:150px"><span style="display:inline-block;width:82px;height:8px;border-radius:5px;background:rgba(15,31,61,.09);vertical-align:middle;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100,q.t)}%;background:var(--t);border-radius:5px"></i></span> <b style="font-size:1rem;color:var(--t);margin-left:6px">${one(q.t)}</b></td>${K.map(([k])=>`<td class="n" title="${esc(tip(q,k))}" style="${q.p[k]?'':'color:#94a3b8'}">${one(q.p[k])}</td>`).join('')}<td>${q.no?`<span style="color:#b91c1c;font-weight:600">${q.no}</span>`:q.t>0?'<span style="color:#047857;font-weight:600">✓ Eligible</span>':'<span class="pl-s">No points yet</span>'}</td></tr>`; }).join('');
+    const hist=Object.keys(A).sort().reverse().flatMap(m=>(A[m].w||[]).map(x=>`<tr class="w" style="${wc({rm:'lemon',call:'blue',sip:'mint'}[x.k])}"><td>${mName(m)}</td><td>${AWD[x.k][0]} ${AWD[x.k][1]}</td><td><b>${esc(x.rm)}</b></td><td>${esc(x.val)}</td><td>${esc(x.gift||'')}</td><td>${x.given?`<span style="color:#047857;font-weight:600">✅ Given ${fmtDate(x.given)}</span>${isAdm()?` <button class="pl-b" onclick="PLUS._awGive('${m}','${x.k}',0)">Undo</button>`:''}`:isAdm()?`<button class="pl-b" onclick="PLUS._awGive('${m}','${x.k}',1)">Mark as given</button>`:'<span class="pl-s">Gift pending</span>'}</td></tr>`)).join('');
+    return win+btn+`<div class="pl-h">📊 Points table <small>Out of 100. Keep the mouse on any number to see how it was made.</small></div><div class="pl-wrap"><table class="pl-t"><thead><tr><th>Rank</th><th>RM</th><th>Total points</th>${K.map(k=>`<th class="n">${k[1]} <span style="opacity:.7;font-weight:500">/${k[2]}</span></th>`).join('')}<th>RM of the Month</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <details class="pl-note" ${trial||live?'open':''}><summary style="cursor:pointer;font-weight:700">ℹ️ How points work</summary><div style="margin-top:7px;line-height:1.75">• In each column the best RM gets full points. Others get points in the same proportion. Example: half of the best brokerage = 15 out of 30.<br>• <b>MF net sales</b> = approved sales − approved redemption. <b>Net SIPs</b> = approved new SIPs − approved SIP stops. <b>Pending entries give no points until they are approved.</b><br>• <b>On time</b> = 15 points, minus 1 for every late day.<br>• To be <b>RM of the Month</b>, Verified % must be ${GATE}% or more, and last month’s winner cannot win again.<br>• One RM gets only one award in a month.</div></details>
+      ${hist?`<div class="pl-h">🎁 Winners so far</div><div class="pl-wrap"><table class="pl-t"><thead><tr><th>Month</th><th>Award</th><th>Winner</th><th>Result</th><th>Gift</th><th>Status</th></tr></thead><tbody>${hist}</tbody></table></div>`:''}`;
+  }
+  function drawScore(){
+    const T=[['pts','🏆 Points & Winners','lemon'],['mf','💰 MF sales & Redemption','mint'],['sip','🔁 SIP & SIP stop','lav'],['calls','📞 Calls, Brokerage & Attendance','blue']];
+    $('pl-ctabs').innerHTML=T.map(([k,n,c])=>`<button class="pl-chip ${cTab===k?'on':''}" style="${wc(c)}" onclick="PLUS._ct('${k}')">${n}</button>`).join('');
+    const foot={mf:'Entries come from MF Transactions, by transaction date. MF sales = Lumpsum, Additional Buy, Switch, STP and SIP Bounce Buy. Declined entries are not counted.',sip:'Number of SIPs · monthly amount. SIP stop = “SIP Stop” entries in MF Transactions. Declined entries are not counted.',calls:'“—” means the data is not available: no PBX file, calls made from a mobile that is not in the PBX, or brokerage not applied yet.'};
+    $('pl-cb').innerHTML=cTab==='pts'?ptsHtml():scTable(cTab)+`<p class="pl-s"><span style="color:#047857;font-weight:700">Green</span> = best in the column${cTab==='calls'?'':' · <span style="color:#b45309;font-weight:700">Orange</span> = waiting for approval'}. ${foot[cTab]} Click a heading to sort.</p>`;
+  }
+  // Declare: sirf Admin, sirf mahina khatam hone ke baad
+  function awAsk(){
+    if(!isAdm()) return; if(cBad){ toast('Some data did not load. Please open the page again first.','error'); return; }
+    const {W}=points(), warn=[], pn=cRows.reduce((t,r)=>t+r.sPc+r.rPc+r.nPc+r.xPc,0), A=doc('rm_awards',{}), lastM=Object.keys(A).filter(m=>m<cM).sort().pop();
+    if(!W.length){ toast('No winner can be found for this month','error'); return; }
+    if(!cRows.some(r=>r.br)) warn.push('Brokerage of this month is not applied in the HR Portal yet, so nobody has brokerage points.'); if(pn) warn.push(`${nf(pn)} MF / SIP entries are still pending. They give no points until you approve them.`);
+    const gift=k=>{ const x=lastM&&(A[lastM].w||[]).find(y=>y.k===k); return (x&&x.gift)||AWD[k][2]; };
+    popup('🎉 Declare winners — '+mName(cM),`${warn.map(w=>`<div class="pl-note am">⚠️ ${w}</div>`).join('')}${W.map(x=>`<div style="margin-bottom:12px"><div style="font-weight:700;font-size:.92rem">${AWD[x.k][0]} ${AWD[x.k][1]}: ${esc(x.rm)} <span class="pl-s">(${esc(x.val)})</span></div><input id="pl-g-${x.k}" data-no-uppercase="1" maxlength="80" value="${esc(gift(x.k))}" style="width:100%;margin-top:5px;padding:9px;border:1.5px solid #cbd5e1;border-radius:9px"></div>`).join('')}<p class="pl-s">All RMs will see a congratulations message at their next login.</p>`,`<button class="btn btn-outline" onclick="closeModal('plPop')">Cancel</button><button class="btn btn-primary" onclick="PLUS._awDo()">🎉 Declare</button>`);
+  }
+  async function awSet(m,v,msg){ try{ await mergeDoc('rm_awards',{[m]:v}); await getDoc('rm_awards',{},true); toast(msg,'success'); if(curPage()==='scorecard') drawScore(); return true; }catch(e){ toast('Could not save: '+(e.message||e),'error'); } }
+  async function awDo(){ if(!isAdm()) return; const w=points().W.map(x=>({...x,gift:String(($('pl-g-'+x.k)||{}).value||'').trim(),given:''})); closeModal('plPop'); await awSet(cM,{on:today(),by:CU.name,w},'🎉 Winners declared'); }
+  async function awUndo(){ if(isAdm()&&confirm('Cancel the declared result of '+mName(cM)+'?')) await awSet(cM,DEL(),'Result cancelled'); }
+  async function awGive(m,k,on){ const A=doc('rm_awards',{})[m]; if(!isAdm()||!A) return; await awSet(m,{w:A.w.map(x=>x.k===k?{...x,given:on?today():''}:x)},on?'✅ Marked as given':'Saved'); }
+  async function awTell(n){                        // RM ko badhai — ek result ek hi baar
+    if(isAdm()) return; const A=await getDoc('rm_awards',{}), m=Object.keys(A).sort().pop(), D=m&&A[m]; if(!D||dGap(D.on,today())>15) return;
+    const k='dn_award_'+CU.id, v=m+'|'+D.on; try{ if(localStorage.getItem(k)===v) return; }catch(_){}
+    if(document.querySelector('.modal-overlay.open')){ if((n||0)<60) setTimeout(()=>awTell((n||0)+1),5000); return; }
+    try{ localStorage.setItem(k,v); }catch(_){}
+    const mine=D.w.find(x=>up(x.rm)===up(CU.name));
+    popup('🎉 Winners of '+mName(m),`${mine?`<div class="pl-note gr" style="font-size:.95rem">Congratulations ${esc(CU.name)}! You are the <b>${AWD[mine.k][1]}</b>. 🎁 ${esc(mine.gift)}</div>`:''}<table class="pl-t"><tbody>${D.w.map(x=>`<tr class="w" style="${wc({rm:'lemon',call:'blue',sip:'mint'}[x.k])}"><td>${AWD[x.k][0]} ${AWD[x.k][1]}</td><td><b>${esc(x.rm)}</b></td><td>${esc(x.val)}</td></tr>`).join('')}</tbody></table><p class="pl-s" style="margin-top:10px">A new month has started and everyone begins from zero. All the best! 💪</p>`,`<button class="btn btn-teal" onclick="closeModal('plPop');showPage('scorecard')">🏅 See scorecard</button>`);
+  }
+  function cx(){ if(!isAdm()||!cRows.length) return; const txt=h=>String(h).replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' '), {L}=points();
+    const sh=(t,name)=>({name,title:name+' — '+cM,columns:[{header:'RM',width:14}].concat(COLS[t].map(c=>({header:((c[5]?c[5]+' ':'')+c[1]).replace(/[^\w %&]/g,'').trim(),width:17}))),rows:cRows.map(r=>[r.name].concat(COLS[t].map(c=>t!=='sip'&&typeof r[c[0]]==='number'&&!['talk','pct'].includes(c[0])&&!(['pr','lt','ab'].includes(c[0])&&!r.att)?Math.round(r[c[0]]):txt(c[3](r[c[0]],r)))))});
+    dnXlsxBook('RM_Scorecard_'+cM+'.xlsx',[{name:'Points',title:'Points — '+cM,columns:[{header:'RM',width:14},{header:'Total',width:10}].concat(PT.map(p=>({header:p[1]+' /'+p[2],width:17})),[{header:'On time /15',width:12},{header:'RM of the Month',width:28}]),rows:L.map(q=>[q.r.name,+one(q.t)].concat(PT.map(p=>+one(q.p[p[0]])),[q.p.day,q.no||'Eligible']))},sh('mf','MF Sales and Redemption'),sh('sip','SIP and SIP Stop'),sh('calls','Calls and Attendance')]); }
 
   // ══ 1. 💾 ROZ KA BACKUP ═════════════════════════════════════════════════
   const BPART=900000, BLOGS=['activity_logs','call_logs','pbx_calls','trade_reco'];
@@ -674,7 +749,7 @@ window.PLUS=(function(){
     if(!isAdm()){ const k='dn_myday_'+CU.id; let seen=''; try{ seen=localStorage.getItem(k); }catch(_){}      // din ka pehla login → My Day
       if(seen!==today() && curPage()==='dashboard' && !document.querySelector('.modal-overlay.open')){ try{ localStorage.setItem(k,today()); }catch(_){} showPage('my-day'); } }
     const id=curPage(); if(PAGES[id]) PAGES[id].r();
-    buddyTick(); setTimeout(bkTick,45000);
+    buddyTick(); setTimeout(bkTick,45000); setTimeout(()=>awTell(0),4000);
   }
   function tick(){
     if(typeof CU==='undefined'||!CU){ who=''; return; }
@@ -693,7 +768,7 @@ window.PLUS=(function(){
     _st:t=>{ sTab=t; renderSip(); },_sd:v=>{ sDays=+v; renderSip(); },_srm:v=>{ sRm=v; renderSip(); },_sh:v=>{ sHid=v; renderSip(); },_sx:sx,
     _dt:t=>{ dTab=t; lim['my-day']=0; renderDay(); },_dr:v=>{ dRm=v; dTab=''; renderDay(); },
     _bs:(i,j,v)=>bE(C=>C.pairs[i][j]=v),_bo:v=>bE(C=>C.on=v),_bx:i=>bE(C=>C.pairs.splice(i,1)),_ba:()=>bE(C=>C.pairs.push(['',''])),_bsave:bsave,_buddyTick:buddyTick,
-    _cm:v=>{ cM=v; renderScore(); },_cs:k=>{ cSort=k; drawScore(); },_cx:cx,
+    _cm:v=>{ cM=v; renderScore(); },_cs:(t,k)=>{ cSort[t]=k; drawScore(); },_ct:k=>{ cTab=k; drawScore(); },_cx:cx,_awAsk:awAsk,_awDo:awDo,_awUndo:awUndo,_awGive:awGive,
     _bk:async k=>{ bkErr=''; banner(); renderBk(); const e=await backupNow(k); toast(e?'💾 Backup is done':(bkErr?'Backup failed: '+bkErr:'A backup is already running or already done today'),e?'success':'error'); },_bdl:bdl,_brs:brs,_brdo:brdo,_bkTick:bkTick,
     _seen:async id=>{ try{ await idxRef().set({data:{seen:id}},{merge:true}); bkIdx.seen=id; banner(); }catch(e){ toast('Could not save','error'); } },
     _t:{people,families,dayItems,xAll,sipEnding,sipStopped,keepIds,get bk(){return bkIdx;}}};
