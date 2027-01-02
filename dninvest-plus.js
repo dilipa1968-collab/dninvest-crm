@@ -110,6 +110,36 @@ window.PLUS=(function(){
     #plBanner,[id^="pl-"],#plFamBox .pl-wrap,#plPop .modal-body{text-transform:none}
     #pl-scorecard .pl-t thead th,#pl-scorecard .pl-t td{padding-left:7px;padding-right:7px}
     body.no-cx .pl-adm{display:none!important}
+    /* 🎨 halka watercolor box look (2-Jan-2027, Dilip) — --a/--b = rang ke do dhabbe (r,g,b), --t = gehra text */
+    .pl-wc{position:relative;border:1px solid rgba(var(--a),.28);border-radius:14px;box-shadow:0 2px 10px rgba(15,31,61,.05);
+      background:radial-gradient(ellipse 75% 95% at 0% 0%,rgba(var(--a),.24),rgba(var(--a),.07) 52%,transparent 76%),radial-gradient(ellipse 65% 85% at 100% 100%,rgba(var(--b),.24),rgba(var(--b),.05) 55%,transparent 78%),radial-gradient(circle at 82% 8%,rgba(var(--b),.12),transparent 32%),#fff}
+    .pl-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+    .pl-tile{padding:14px 16px;text-align:left;font-family:inherit;color:var(--navy);transition:transform .15s,box-shadow .15s}
+    button.pl-tile{cursor:pointer}button.pl-tile:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(15,31,61,.1)}
+    .pl-tile.on{border-color:var(--t);box-shadow:0 0 0 1.5px var(--t),0 6px 16px rgba(15,31,61,.09)}
+    .pl-tile .l{display:flex;align-items:center;gap:7px;font-size:.8rem;font-weight:600;color:#475569;line-height:1.25}
+    .pl-tile .v{font-size:1.55rem;font-weight:800;color:var(--t);margin-top:6px;line-height:1.1;font-variant-numeric:tabular-nums}
+    .pl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-bottom:16px}
+    .pl-card{padding:15px 16px;display:flex;flex-direction:column;gap:11px;min-width:0}
+    .pl-card.dim{opacity:.55}
+    .pl-ch{display:flex;gap:11px;align-items:center}
+    .pl-av{flex:none;width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.86rem;color:var(--t);background:rgba(255,255,255,.85);border:1px solid rgba(var(--a),.4)}
+    .pl-ch .m{flex:1;min-width:0}.pl-ch .pl-nm,.pl-ch b.nm{font-size:.94rem;font-weight:800;color:var(--navy);line-height:1.3;overflow-wrap:anywhere}
+    .pl-ch .rt{text-align:right;flex:none}.pl-ch .rt b{display:block;font-size:1.15rem;font-weight:800;color:var(--t);line-height:1.2;font-variant-numeric:tabular-nums}
+    .pl-ms{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:7px}
+    .pl-ms.k3{grid-template-columns:repeat(3,minmax(0,1fr))}.pl-ms.sp{grid-template-columns:1.45fr 1fr .85fr}
+    .pl-m{background:rgba(255,255,255,.78);border:1px solid rgba(var(--a),.18);border-radius:10px;padding:7px 10px;min-width:0}
+    .pl-m span{display:block;font-size:.72rem;color:#64748b;line-height:1.25}.pl-m b{display:block;font-size:.95rem;font-weight:800;color:var(--navy);margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .pl-m.best{background:#ecfdf5;border-color:#a7f3d0}.pl-m.best b{color:#047857}.pl-m.low b{color:#b91c1c}
+    .pl-sec{font-size:.76rem;font-weight:700;color:var(--t);margin-bottom:-4px}
+    .pl-ft{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:10px;border-top:1px solid rgba(var(--a),.2)}
+    .pl-card .pl-b{background:rgba(255,255,255,.9)}
+    .pl-ring{flex:none;width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:conic-gradient(var(--t) calc(var(--p)*1%),rgba(var(--a),.2) 0)}
+    .pl-ring i{width:48px;height:48px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:800;font-size:.88rem;color:var(--t)}
+    .pl-vw{display:inline-flex;border:1px solid #cbd5e1;border-radius:9px;overflow:hidden;margin-left:auto}
+    .pl-vw button{border:0;background:#fff;padding:7px 13px;font-size:.8rem;font-weight:700;color:#64748b;cursor:pointer;font-family:inherit}.pl-vw button.on{background:var(--navy);color:#fff}
+    .pl-fam{border-radius:14px}.pl-fam[open]>summary{background:transparent}
+    @media(max-width:768px){.pl-tiles{grid-template-columns:repeat(2,1fr);gap:9px}.pl-tile{padding:11px 12px}.pl-tile .v{font-size:1.3rem}.pl-grid{grid-template-columns:minmax(0,1fr);gap:10px}.pl-vw{margin-left:0}}
     @media(max-width:768px){.pl-t{font-size:.78rem}.pl-fam .v{min-width:70px}.pl-bar select,.pl-bar input{min-width:0;flex:1 1 44%}}`;
     document.head.appendChild(s);
     const box=$('page-dashboard').parentNode;
@@ -161,6 +191,18 @@ window.PLUS=(function(){
   const rmSel=(id,val,fn)=>isAdm()?`<select id="${id}" onchange="${fn}"><option value="">👥 All RMs</option>${[...new Set(staff().map(u=>u.name.trim()))].sort().map(n=>`<option ${n===val?'selected':''}>${esc(n)}</option>`).join('')}</select>`:'';
   const contact=(m)=>mob(m)?`<a class="pl-b" href="tel:${mob(m)}">📞 ${mob(m)}</a><a class="pl-b" href="https://wa.me/91${mob(m)}" target="_blank" rel="noopener" title="WhatsApp">💬</a>`:'<span class="pl-s">No mobile</span>';
   const editB=(id,seg)=>`<button class="pl-b" onclick="editClient('${js(id)}','${seg}')">✏️ Log call</button>`;
+
+  // ── 🎨 Watercolor boxes ──
+  const WC={blue:['96,165,250','103,232,249','#1e40af'],mint:['110,231,183','147,197,253','#047857'],peach:['253,186,116','252,165,165','#b45309'],lav:['196,181,253','147,197,253','#5b21b6'],rose:['251,164,196','253,186,116','#9d174d'],aqua:['103,232,249','167,243,208','#0e7490'],lemon:['253,224,71','253,186,116','#854d0e'],red:['252,165,165','253,186,116','#b91c1c'],slate:['148,163,184','191,219,254','#334155']};
+  const wc=k=>{ const c=WC[k]||WC.blue; return `--a:${c[0]};--b:${c[1]};--t:${c[2]}`; }, WK=['blue','mint','lav','peach','aqua','rose','lemon'];
+  const colOf=t=>{ let h=0; for(const ch of String(t)) h=(h*31+ch.charCodeAt(0))>>>0; return WK[h%WK.length]; };
+  const tile=(k,ic,l,v,fn,on)=>`<${fn?'button type="button"':'div'} class="pl-wc pl-tile ${on?'on':''}" style="${wc(k)}" ${fn?`onclick="${fn}"`:''}><span class="l"><span>${ic}</span>${l}</span><div class="v">${v}</div></${fn?'button':'div'}>`;
+  const tiles=a=>`<div class="pl-tiles">${a.join('')}</div>`;
+  const ini=n=>esc(String(n||'—').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase());
+  const met=(l,v,c)=>`<div class="pl-m ${c||''}"><span>${l}</span><b>${v}</b></div>`;
+  let vw='box'; try{ vw=localStorage.getItem('dn_plus_view')||'box'; }catch(_){}
+  const vwBtn=()=>`<span class="pl-vw"><button class="${vw==='box'?'on':''}" onclick="PLUS._vw('box')">▦ Boxes</button><button class="${vw!=='box'?'on':''}" onclick="PLUS._vw('table')">☰ Table</button></span>`;
+  function setVw(v){ vw=v; try{ localStorage.setItem('dn_plus_view',v); }catch(_){} if(curPage()==='scorecard'){ const e=document.querySelector('#pl-scorecard .pl-vw'); if(e) e.outerHTML=vwBtn(); drawScore(); } else rerender(); }
 
   // ══ 👤 Log (person): Equity + MF record jo ek hi insaan ke hain ══════════
   let _pAt=0,_p=null,_pSig='';
@@ -247,7 +289,7 @@ window.PLUS=(function(){
     box.innerHTML=`<div class="pl-note">People are grouped when they share a <b>mobile</b>, an <b>email</b>, or a <b>guardian’s PAN</b> (minors), or when an RM logged “Spoke to a family member”. Wrong person in a group? Press <b>✕ Remove</b>. Someone missing? Press <b>＋ Add member</b>.</div>
       <div class="pl-bar"><input type="search" id="pl-fq" data-no-uppercase="1" placeholder="Search name, mobile or code" value="${esc(fq)}" oninput="PLUS._fq(this.value)">${rmSel('pl-frm',fRm,'PLUS._frm(this.value)')}
       ${isAdm()?'<button class="btn btn-outline" onclick="PLUS._famX()">⬇️ Excel</button>':''}</div>
-      ${shown.length?shown.map(({f,t})=>`<details class="pl-fam" ${fOpen.has(f.id)?'open':''} ontoggle="PLUS._fo('${js(f.id)}',this.open)"><summary><span class="ttl">👨‍👩‍👧 ${esc(f.name)}<div class="pl-s" style="font-weight:500">${f.ms.length} members${f.ms.length>10?' · ⚠️ large group, please check':''}${t.part?' · totals: your clients only':''}</div></span>
+      ${shown.length?shown.map(({f,t})=>`<details class="pl-fam pl-wc" style="${wc(colOf(f.id))}" ${fOpen.has(f.id)?'open':''} ontoggle="PLUS._fo('${js(f.id)}',this.open)"><summary><span class="ttl">👨‍👩‍👧 ${esc(f.name)}<div class="pl-s" style="font-weight:500">${f.ms.length} members${f.ms.length>10?' · ⚠️ large group, please check':''}${t.part?' · totals: your clients only':''}</div></span>
         <span class="v"><span class="pl-s">MF AUM</span><b>${rs(t.aum)}</b></span><span class="v"><span class="pl-s">SIP</span><b>${rs(t.sip)}</b></span><span class="v"><span class="pl-s">Equity</span><b>${rs(t.ast)}</b></span></summary>
         ${fOpen.has(f.id)?famBody(f,Se,Sm):''}</details>`).join('')+more('family',L.length,shown.length):'<div class="pl-empty">No family found</div>'}`;
     if(foc){ const i=$('pl-fq'); i.focus(); i.setSelectionRange(i.value.length,i.value.length); }
@@ -303,6 +345,7 @@ window.PLUS=(function(){
 
   // ══ 3. 🎯 CROSS-SELL ═════════════════════════════════════════════════════
   const XS={mf:['🏦','No Mutual Fund'], sip:['🔁','No SIP'], eq:['📈','No Equity / Demat'], health:['🏥','No Health Insurance'], life:['🛡️','No Life Insurance']};
+  const XC={mf:'blue',sip:'mint',eq:'lav',health:'rose',life:'peach'};
   let xTab='mf', xRm='', xMin=0, xq='';
   function opIdx(){
     const m={health:new Set(),life:new Set()};
@@ -332,18 +375,20 @@ window.PLUS=(function(){
     const L=xFor(A,xTab).sort((a,b)=>b.val-a.val), shown=cap('cross-sell',L,100), foc=document.activeElement&&document.activeElement.id==='pl-xq';
     cnt('cross-sell',nf(L.length)+' clients');
     const chip=(ok,t)=>`<span class="pl-tag" style="background:${ok?'#dcfce7;color:#166534':'#f1f5f9;color:#64748b'}">${ok?'✓':'✕'} ${t}</span>`;
-    box.innerHTML=`<div class="pl-chips">${Object.entries(XS).map(([k,v])=>`<button class="pl-chip ${k===xTab?'on':''}" onclick="PLUS._xt('${k}')">${v[0]} ${v[1]}<b>${nf(xFor(A,k).length)}</b></button>`).join('')}</div>
+    box.innerHTML=`${tiles(Object.entries(XS).map(([k,v])=>tile(XC[k],v[0],v[1],nf(xFor(A,k).length),`PLUS._xt('${k}')`,k===xTab)))}
       <div class="pl-bar"><input type="search" id="pl-xq" data-no-uppercase="1" placeholder="Search name or mobile" value="${esc(xq)}" oninput="PLUS._xq(this.value)">${rmSel('pl-xrm',xRm,'PLUS._xrm(this.value)')}
         <select onchange="PLUS._xm(this.value)">${[[0,'Any value'],[1e5,'₹1 lakh and above'],[5e5,'₹5 lakh and above'],[1e6,'₹10 lakh and above'],[25e5,'₹25 lakh and above']].map(([v,t])=>`<option value="${v}" ${v==xMin?'selected':''}>${t}</option>`).join('')}</select>
-        ${isAdm()?'<button class="btn btn-outline" onclick="PLUS._xx()">⬇️ Excel</button>':''}</div>
+        ${isAdm()?'<button class="btn btn-outline" onclick="PLUS._xx()">⬇️ Excel</button>':''}${vwBtn()}</div>
       ${xTab==='health'||xTab==='life'?'<div class="pl-note am">Insurance is checked only against the CRM’s <b>Other Products</b> page. A client may already have a policy from somewhere else.</div>':''}
-      <div class="pl-wrap" style="max-height:66vh"><table class="pl-t"><thead><tr><th>Client</th><th>RM</th><th>Contact</th><th class="n">Equity asset</th><th class="n">MF AUM</th><th class="n">Monthly SIP</th><th>Has with us</th><th>Last call</th><th></th></tr></thead><tbody>
+      ${vw==='box'?`<div class="pl-grid">${shown.map(x=>`<div class="pl-wc pl-card" style="${wc(XC[xTab])}"><div class="pl-ch"><div class="pl-av">${ini(x.p.name)}</div><div class="m"><span class="pl-nm" onclick="viewClient('${js(x.c.id)}','${x.seg}')">${esc(x.p.name)}</span><div class="pl-s">RM: ${esc(x.rm||'—')} · Last call: ${x.last?fmtDate(x.last):'never'}</div></div><div class="rt"><span class="pl-s">Total value</span><b>${rs(x.val)}</b></div></div>
+        <div class="pl-ms">${met('Equity asset',x.p.ast?rs(x.p.ast):'—')}${met('MF AUM',x.p.aum?rs(x.p.aum):'—')}${met('Monthly SIP',x.p.sip?rs(x.p.sip):'—')}</div><div>${chip(x.has.eq,'Equity')}${chip(x.has.mf,'MF')}${chip(x.has.sip,'SIP')}${chip(x.has.health,'Health')}${chip(x.has.life,'Life')}</div>
+        <div class="pl-ft">${contact(x.p.mobile)}${editB(x.c.id,x.seg)}<button class="pl-b" title="Hide from this list for 6 months" onclick="PLUS._mark('xs:${js(x.p.ref)}:${xTab}','NI')">✕ Not interested</button></div></div>`).join('')||'<div class="pl-empty" style="grid-column:1/-1">No clients here 👍</div>'}</div>${more('cross-sell',L.length,shown.length)}`:`<div class="pl-wrap" style="max-height:66vh"><table class="pl-t"><thead><tr><th>Client</th><th>RM</th><th>Contact</th><th class="n">Equity asset</th><th class="n">MF AUM</th><th class="n">Monthly SIP</th><th>Has with us</th><th>Last call</th><th></th></tr></thead><tbody>
       ${shown.map(x=>`<tr><td><span class="pl-nm" onclick="viewClient('${js(x.c.id)}','${x.seg}')">${esc(x.p.name)}</span></td><td>${esc(x.rm||'—')}</td><td>${contact(x.p.mobile)}</td>
         <td class="n">${x.p.ast?rs(x.p.ast):'—'}</td><td class="n">${x.p.aum?rs(x.p.aum):'—'}</td><td class="n">${x.p.sip?rs(x.p.sip):'—'}</td>
         <td>${chip(x.has.eq,'Equity')}${chip(x.has.mf,'MF')}${chip(x.has.sip,'SIP')}${chip(x.has.health,'Health')}${chip(x.has.life,'Life')}</td>
         <td style="white-space:nowrap">${x.last?fmtDate(x.last):'<span class="pl-s">Never</span>'}</td>
         <td style="white-space:nowrap">${editB(x.c.id,x.seg)}<button class="pl-b" title="Hide from this list for 6 months" onclick="PLUS._mark('xs:${js(x.p.ref)}:${xTab}','NI')">✕ Not interested</button></td></tr>`).join('')||'<tr><td colspan="9" class="pl-empty">No clients here 👍</td></tr>'}
-      </tbody></table>${more('cross-sell',L.length,shown.length)}</div>`;
+      </tbody></table>${more('cross-sell',L.length,shown.length)}</div>`}`;
     if(foc){ const i=$('pl-xq'); i.focus(); i.setSelectionRange(i.value.length,i.value.length); }
   }
   function xx(){ if(!isAdm()) return; const A=xAll().filter(x=>!xRm||rmsOf(x.p).includes(xRm)), L=xFor(A,xTab).sort((a,b)=>b.val-a.val), y=v=>v?'Yes':'No';
@@ -380,15 +425,19 @@ window.PLUS=(function(){
     cnt('sip-alerts',nf(L.length)+' SIPs');
     const note=!E.tot?'<div class="pl-note am">No SIP details in the CRM yet. Please import the <b>Running SIP Report</b> (MF Investors → Import).</div>':!E.have?'<div class="pl-note am">SIP end dates are not in the CRM yet. Please import the <b>Running SIP Report</b> once (MF Investors → Import). After that the dates fill in by themselves with every import.</div>':'';
     const shown=cap('sip-alerts',L,150);
-    box.innerHTML=`${note}<div class="pl-chips"><button class="pl-chip ${isE?'on':''}" onclick="PLUS._st('end')">⏳ Ending soon<b>${nf(open_(en).length)}</b></button><button class="pl-chip ${!isE?'on':''}" onclick="PLUS._st('stop')">🛑 Stopped SIPs<b>${nf(open_(st).length)}</b></button></div>
+    box.innerHTML=`${note}${tiles([tile('peach','⏳','Ending soon',nf(open_(en).length),"PLUS._st('end')",isE),tile('red','🛑','Stopped SIPs',nf(open_(st).length),"PLUS._st('stop')",!isE),tile('mint','💰','Monthly amount at risk','₹'+nf(Math.round(open_(src).reduce((t,x)=>t+(+x.amount||0),0)))),tile('blue','✅','Handled',nf(src.length-open_(src).length))])}
       <div class="pl-bar">${isE?`<select onchange="PLUS._sd(this.value)">${[[30,'Next 30 days'],[60,'Next 60 days'],[90,'Next 90 days'],[365,'Next 1 year']].map(([v,t])=>`<option value="${v}" ${v==sDays?'selected':''}>${t}</option>`).join('')}</select>`:''}${rmSel('pl-srm',sRm,'PLUS._srm(this.value)')}
-        <label class="pl-s" style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="min-width:0" ${sHid?'checked':''} onchange="PLUS._sh(this.checked)"> Show handled ones too</label>${isAdm()?'<button class="btn btn-outline" onclick="PLUS._sx()">⬇️ Excel</button>':''}</div>
+        <label class="pl-s" style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="min-width:0" ${sHid?'checked':''} onchange="PLUS._sh(this.checked)"> Show handled ones too</label>${isAdm()?'<button class="btn btn-outline" onclick="PLUS._sx()">⬇️ Excel</button>':''}${vwBtn()}</div>
       ${isE?'':'<div class="pl-note">These SIPs were in the earlier report but are missing from a newer one. They may have been cancelled, bounced, completed, or changed to a new SIP. Please call and check.</div>'}
-      <div class="pl-wrap" style="max-height:66vh"><table class="pl-t"><thead><tr><th>${isE?'Ends on':'Missing since'}</th><th>Client</th><th>Scheme</th><th class="n">Amount</th><th>RM</th><th>Contact</th><th></th></tr></thead><tbody>
+      ${vw==='box'?`<div class="pl-grid">${shown.map(x=>{ const m=markOf(sipKey(x)), k=!isE?(x.fresh||x.doneEnd?'blue':'red'):x.left<=15?'red':x.left<=30?'peach':x.left<=60?'lemon':'aqua';
+        return `<div class="pl-wc pl-card ${m?'dim':''}" style="${wc(k)}"><div class="pl-ch"><div class="pl-av">${ini(x.name)}</div><div class="m"><span class="pl-nm" onclick="viewClient('${js(x.cid)}','mf')">${esc(x.name)}</span><div class="pl-s">RM: ${esc(x.rm||'—')}</div></div><div class="rt"><span class="pl-s">per month</span><b>₹${nf(x.amount)}</b></div></div>
+        <div style="font-size:.84rem;font-weight:600;color:#334155;line-height:1.4">${esc(x.scheme)}</div><div class="pl-ms ${isE?'sp':''}">${met(isE?'Ends on':'Missing since',fmtDate(isE?x.end:x.on))}${isE?met('Time left',x.left===0?'Today':x.left+' days',x.left<=30?'low':''):''}${x.day?met('SIP date',esc(x.day)):''}</div>
+        ${isE?'':`<div class="pl-s">${x.doneEnd?'Completed — end date reached':x.fresh?'New SIP also started ('+x.fresh+')':'Stopped early or end date not known'}</div>`}
+        <div class="pl-ft">${m?`<span class="pl-s" style="flex:1">${m.s==='RN'?'✅ Renewed':'✕ Not continuing'} — ${esc(m.by)}, ${fmtDate(m.at)}</span><button class="pl-b" onclick="PLUS._mark('${js(sipKey(x))}','')">Undo</button>`:`${contact(x.mobile)}${editB(x.cid,'mf')}<button class="pl-b" style="color:#166534" onclick="PLUS._mark('${js(sipKey(x))}','RN')">✅ Renewed</button><button class="pl-b" onclick="PLUS._mark('${js(sipKey(x))}','NC')">✕ Not continuing</button>`}</div></div>`; }).join('')||`<div class="pl-empty" style="grid-column:1/-1">${isE?'No SIP is ending in this period 👍':'No stopped SIP recorded. The list starts from the next Running SIP Report import.'}</div>`}</div>${more('sip-alerts',L.length,shown.length)}`:`<div class="pl-wrap" style="max-height:66vh"><table class="pl-t"><thead><tr><th>${isE?'Ends on':'Missing since'}</th><th>Client</th><th>Scheme</th><th class="n">Amount</th><th>RM</th><th>Contact</th><th></th></tr></thead><tbody>
       ${shown.map(x=>{ const m=markOf(sipKey(x)); return `<tr class="${m?'dim':''}"><td style="white-space:nowrap"><b>${fmtDate(isE?x.end:x.on)}</b><div class="pl-s">${isE?`<span style="color:${x.left<=15?'#b91c1c':x.left<=30?'#b45309':'#64748b'};font-weight:700">${x.left===0?'today':x.left+' days left'}</span>`:x.doneEnd?'Completed — end date reached':x.fresh?'New SIP also started ('+x.fresh+')':'Stopped early or end date not known'}</div></td>
         <td><span class="pl-nm" onclick="viewClient('${js(x.cid)}','mf')">${esc(x.name)}</span></td><td>${esc(x.scheme)}<div class="pl-s">${x.day?'SIP date '+esc(x.day):''}${x.trxn?' · Trxn '+esc(x.trxn):''}</div></td><td class="n">₹${nf(x.amount)}</td><td>${esc(x.rm||'—')}</td><td>${contact(x.mobile)}</td>
         <td style="white-space:nowrap">${m?`<span class="pl-s">${m.s==='RN'?'✅ Renewed':'✕ Not continuing'} — ${esc(m.by)}, ${fmtDate(m.at)}</span> <button class="pl-b" onclick="PLUS._mark('${js(sipKey(x))}','')">Undo</button>`:`${editB(x.cid,'mf')}<button class="pl-b" style="color:#166534" onclick="PLUS._mark('${js(sipKey(x))}','RN')">✅ Renewed</button><button class="pl-b" onclick="PLUS._mark('${js(sipKey(x))}','NC')">✕ Not continuing</button>`}</td></tr>`; }).join('')||`<tr><td colspan="7" class="pl-empty">${isE?'No SIP is ending in this period 👍':'No stopped SIP recorded. The list starts from the next Running SIP Report import.'}</td></tr>`}
-      </tbody></table>${more('sip-alerts',L.length,shown.length)}</div>`;
+      </tbody></table>${more('sip-alerts',L.length,shown.length)}</div>`}`;
   }
   function sx(){ if(!isAdm()) return; const isE=sTab==='end', L=(isE?sipEnding(sDays).L:sipStopped()).filter(x=>!sRm||x.rm===sRm);
     dnXlsx((isE?'SIP_Ending_':'SIP_Stopped_')+today()+'.xlsx',isE?'SIPs ending in '+sDays+' days':'Stopped SIPs',[{header:isE?'Ends On':'Missing Since',width:14},{header:'Client',width:28},{header:'Mobile',width:13},{header:'Scheme',width:44},{header:'Amount',width:10},{header:'RM',width:12},{header:'Status',width:18}],
@@ -396,6 +445,7 @@ window.PLUS=(function(){
 
   // ══ 7. ☀️ MY DAY ════════════════════════════════════════════════════════
   const DK={sq:['🔻 Square-off','#fee2e2','#b91c1c',0], bd:['🎂 Birthday','#fce7f3','#be185d',1], fu:['📞 Follow-up today','#dbeafe','#1d4ed8',2], se:['⏳ SIP ending','#fef3c7','#92400e',3], ss:['🛑 SIP stopped','#ffedd5','#c2410c',3.5], od:['⚠️ Overdue follow-up','#f1f5f9','#475569',4]};
+  const DC={sq:'red',bd:'rose',fu:'blue',se:'lemon',ss:'peach',od:'slate'};
   let dTab='', dRm='';
   function dayItems(){
     const t=today(), y=+t.slice(0,4), by={}, L=[];
@@ -428,16 +478,19 @@ window.PLUS=(function(){
     if(adm && !dRm){ const by={}; staff().forEach(u=>by[u.name.trim()]={}); A.forEach(r=>{ const s=by[r.rm||'No RM']=by[r.rm||'No RM']||{}; if(!r.done) s.n=(s.n||0)+1; r.tags.forEach(g=>{ if(!r.done) s[g.k]=(s[g.k]||0)+1; }); });
       const ks=Object.keys(DK), T={}; const tr=Object.keys(by).sort((a,b)=>(a==='No RM')-(b==='No RM')||a.localeCompare(b)).map(n=>{ const s=by[n], c=ct[up(n)]||0; T.n=(T.n||0)+(s.n||0); T.c=(T.c||0)+c; ks.forEach(k=>T[k]=(T[k]||0)+(s[k]||0));
         return `<tr><td><span class="pl-nm" onclick="PLUS._dr('${js(n)}')">${esc(n)}</span></td><td class="n"><b>${nf(s.n)}</b></td>${ks.map(k=>`<td class="n">${s[k]?nf(s[k]):'—'}</td>`).join('')}<td class="n" style="color:#166534;font-weight:700">${c||'—'}</td></tr>`; }).join('');
-      top+=`<div class="pl-h">👥 Team today <small>Click a name to see that RM’s list</small></div><div class="pl-wrap"><table class="pl-t"><thead><tr><th>RM</th><th class="n">Pending clients</th>${ks.map(k=>`<th class="n">${DK[k][0]}</th>`).join('')}<th class="n">✅ Calls logged today</th></tr></thead><tbody>${tr}</tbody><tfoot><tr><td>TOTAL</td><td class="n">${nf(T.n)}</td>${ks.map(k=>`<td class="n">${nf(T[k])}</td>`).join('')}<td class="n">${nf(T.c)}</td></tr></tfoot></table></div>`; }
+      const names=Object.keys(by).sort((a,b)=>(a==='No RM')-(b==='No RM')||a.localeCompare(b));
+      top+=`<div class="pl-h">👥 Team today <small>Click a box to see that RM’s list</small></div>`+(vw==='box'?`<div class="pl-grid" style="grid-template-columns:repeat(auto-fill,minmax(225px,1fr))">${names.map((n,i)=>{ const z=by[n], c=ct[up(n)]||0; return `<div class="pl-wc pl-card" style="${wc(n==='No RM'?'slate':WK[i%WK.length])};cursor:pointer;gap:9px" onclick="PLUS._dr('${js(n)}')"><div class="pl-ch"><div class="pl-av">${ini(n)}</div><div class="m"><b class="nm">${esc(n)}</b><div class="pl-s">✅ ${nf(c)} calls today</div></div><div class="rt"><b>${nf(z.n)}</b><span class="pl-s">pending</span></div></div><div class="pl-s" style="display:flex;flex-wrap:wrap;gap:3px 14px;line-height:1.5">${ks.filter(k=>z[k]).map(k=>`<span style="white-space:nowrap">${DK[k][0]} <b style="color:var(--navy)">${nf(z[k])}</b></span>`).join('')||'Nothing pending 🎉'}</div></div>`; }).join('')}</div>`:`<div class="pl-wrap"><table class="pl-t"><thead><tr><th>RM</th><th class="n">Pending clients</th>${ks.map(k=>`<th class="n">${DK[k][0]}</th>`).join('')}<th class="n">✅ Calls logged today</th></tr></thead><tbody>${tr}</tbody><tfoot><tr><td>TOTAL</td><td class="n">${nf(T.n)}</td>${ks.map(k=>`<td class="n">${nf(T[k])}</td>`).join('')}<td class="n">${nf(T.c)}</td></tr></tfoot></table></div>`); }
     const act=r=>{ const [s,id]=r.act; return s==='lead'?`<button class="pl-b" onclick="editLead('${js(id)}')">✏️ Log call</button>`:s==='op'?`<button class="pl-b" onclick="showPage('other-products')">Open</button>`:editB(id,s); };
+    const tagH=r=>`${r.tags.map(g=>`<span class="pl-tag" style="background:${DK[g.k][1]};color:${DK[g.k][2]}">${DK[g.k][0]}${g.k==='fu'?'':': '+esc(g.tx)}${g.done?' ✓':''}</span>`).join('')}`;
     const nmH=r=>{ const [s,id]=r.act; return s==='equity'||s==='mf'?`<span class="pl-nm" onclick="viewClient('${js(id)}','${s}')">${esc(r.name)}</span>`:`<b>${esc(r.name)}</b>`; };
-    box.innerHTML=top+`<div class="pl-bar">${rmSel('pl-drm',dRm,'PLUS._dr(this.value)')}<span class="pl-note gr" style="margin:0;padding:7px 13px">📋 <b>${nf(open_)}</b> clients pending${adm&&!dRm?'':` · ✅ <b>${nf(ct[up(dRm||CU.name)]||0)}</b> calls logged today`}</span></div>
-      <div class="pl-chips"><button class="pl-chip ${!dTab?'on':''}" onclick="PLUS._dt('')">All<b>${nf(B.length)}</b></button>${Object.entries(DK).map(([k,v])=>{ const n=B.filter(r=>has(r,k)).length; return n?`<button class="pl-chip ${dTab===k?'on':''}" onclick="PLUS._dt('${k}')">${v[0]}<b>${nf(n)}</b></button>`:''; }).join('')}</div>
-      <div class="pl-wrap" style="max-height:72vh"><table class="pl-t"><thead><tr><th>Client</th><th>Work</th><th>Contact</th>${adm?'<th>RM</th>':''}<th>Last call</th><th>Last remark</th><th></th></tr></thead><tbody>
+    box.innerHTML=top+`<div class="pl-bar">${rmSel('pl-drm',dRm,'PLUS._dr(this.value)')}<span class="pl-note gr" style="margin:0;padding:7px 13px">📋 <b>${nf(open_)}</b> clients pending${adm&&!dRm?'':` · ✅ <b>${nf(ct[up(dRm||CU.name)]||0)}</b> calls logged today`}</span>${vwBtn()}</div>
+      ${tiles([tile('mint','📋','All work',nf(B.length),"PLUS._dt('')",!dTab)].concat(Object.entries(DK).map(([k,v])=>{ const n=B.filter(r=>has(r,k)).length, i=v[0].indexOf(' '); return n?tile(DC[k],v[0].slice(0,i),v[0].slice(i+1),nf(n),`PLUS._dt('${k}')`,dTab===k):''; })))}
+      ${vw==='box'?`<div class="pl-grid">${shown.map(r=>`<div class="pl-wc pl-card ${r.done?'dim':''}" style="${wc(DC[r.tags[0].k])}"><div class="pl-ch"><div class="pl-av">${ini(r.name)}</div><div class="m">${nmH(r)}<div class="pl-s">${r.act[0]==='lead'?'Lead · ':''}${adm?'RM: '+esc(r.rm||'—')+' · ':''}${r.called?'<b style="color:#166534">✅ Called today</b>':'Last call: '+(r.last?fmtDate(r.last):'never')}${!adm&&r.rm&&up(r.rm)!==up(CU.name)?`<br>🔄 ${esc(r.rm)}’s client`:''}</div></div></div>
+        <div>${tagH(r)}</div>${r.rmk?`<div class="pl-m"><span>Last remark</span><div style="font-size:.82rem;color:#334155;line-height:1.4;overflow-wrap:anywhere">${esc(String(r.rmk).slice(0,110))}</div></div>`:''}<div class="pl-ft">${contact(r.mobile)}${act(r)}</div></div>`).join('')||'<div class="pl-empty" style="grid-column:1/-1">Nothing pending here 🎉</div>'}</div>${more('my-day',L.length,shown.length)}`:`<div class="pl-wrap" style="max-height:72vh"><table class="pl-t"><thead><tr><th>Client</th><th>Work</th><th>Contact</th>${adm?'<th>RM</th>':''}<th>Last call</th><th>Last remark</th><th></th></tr></thead><tbody>
       ${shown.map(r=>`<tr class="${r.done?'dim':''}"><td>${nmH(r)}${r.act[0]==='lead'?' <span class="pl-s">Lead</span>':''}${!adm&&r.rm&&up(r.rm)!==up(CU.name)?`<div class="pl-s">🔄 ${esc(r.rm)}’s client</div>`:''}</td>
-        <td>${r.tags.map(g=>`<span class="pl-tag" style="background:${DK[g.k][1]};color:${DK[g.k][2]}">${DK[g.k][0]}${g.k==='fu'?'':': '+esc(g.tx)}${g.done?' ✓':''}</span>`).join('')}</td><td>${contact(r.mobile)}</td>${adm?`<td>${esc(r.rm||'—')}</td>`:''}
+        <td>${tagH(r)}</td><td>${contact(r.mobile)}</td>${adm?`<td>${esc(r.rm||'—')}</td>`:''}
         <td style="white-space:nowrap">${r.called?'<b style="color:#166534">✅ Today</b>':r.last?fmtDate(r.last):'<span class="pl-s">Never</span>'}</td><td class="pl-s" style="max-width:260px">${esc(String(r.rmk||'').slice(0,90))}</td><td>${act(r)}</td></tr>`).join('')||`<tr><td colspan="7" class="pl-empty">Nothing pending here 🎉</td></tr>`}
-      </tbody></table>${more('my-day',L.length,shown.length)}</div>`;
+      </tbody></table>${more('my-day',L.length,shown.length)}</div>`}`;
   }
 
   // ══ 6. 🔄 BUDDY COVER ═══════════════════════════════════════════════════
@@ -519,7 +572,7 @@ window.PLUS=(function(){
   async function renderScore(){
     const box=$('pl-scorecard'), months=[]; for(let d=new Date(today().slice(0,7)+'-01T12:00:00'),i=0;i<12;i++){ const m=d.getFullYear()+'-'+pad(d.getMonth()+1); if(m<'2026-06') break; months.push(m); d.setMonth(d.getMonth()-1); }
     if(!cM) cM=months[0];
-    box.innerHTML=`<div class="pl-bar"><select onchange="PLUS._cm(this.value)">${months.map(m=>`<option value="${m}" ${m===cM?'selected':''}>${new Date(m+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</option>`).join('')}</select>${isAdm()?'<button class="btn btn-outline" onclick="PLUS._cx()">⬇️ Excel</button>':''}<span id="pl-cst" class="pl-s"></span></div><div id="pl-cb"><div class="pl-empty">⏳ Calculating…</div></div>`;
+    box.innerHTML=`<div class="pl-bar"><select onchange="PLUS._cm(this.value)">${months.map(m=>`<option value="${m}" ${m===cM?'selected':''}>${new Date(m+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</option>`).join('')}</select>${isAdm()?'<button class="btn btn-outline" onclick="PLUS._cx()">⬇️ Excel</button>':''}<span id="pl-cst" class="pl-s"></span>${vwBtn()}</div><div id="pl-cb"><div class="pl-empty">⏳ Calculating…</div></div>`;
     const run=++cRun, m=cM, st=$('pl-cst'), N=await getLiveHrNames().catch(()=>[]), me=up(CU.name);
     const us=staff().filter(u=>isAdm()||up(u.name)===me), R={}; us.forEach(u=>R[up(u.name)]={name:u.name.trim(),hr:matchHrName(u,N)});
     const G=(rm,seg)=>R[up(rmOf(rm,seg))];
@@ -543,6 +596,13 @@ window.PLUS=(function(){
     const L=cRows.slice().sort((a,b)=>((b[cSort]==null?-1:b[cSort])-(a[cSort]==null?-1:a[cSort]))||a.name.localeCompare(b.name)), low=['bad','lt','ab'], best={};
     if(L.length>1) CC.forEach(([k])=>{ if(low.includes(k)) return; const m=Math.max(...L.map(r=>r[k]==null?-1:r[k])); if(m>0) best[k]=m; });
     const T={att:true}; CC.forEach(([k])=>{ const a=L.map(r=>r[k]).filter(v=>v!=null); T[k]=a.length?a.reduce((x,y)=>x+y,0):null; }); T.pct=T.n?Math.round(100*T.ok/T.n):null;
+    if(vw==='box'){
+      const M=(r,k)=>met(CC.find(c=>c[0]===k)[1],cv(r,k),best[k]&&r[k]===best[k]?'best':low.includes(k)&&r[k]?'low':''), ord=cRows.map(r=>r.name).sort();
+      $('pl-cb').innerHTML=(L.length>1?tiles([tile('blue','📞','Clients called',cv(T,'n')),tile('mint','✅','Verified %',cv(T,'pct')),tile('aqua','⏱️','Talk time',cv(T,'talk')),tile('lav','🔁','New SIPs',cv(T,'sipN')),tile('peach','💼','MF sales',cv(T,'mfA')),tile('rose','📂','Demat opened',cv(T,'dm')),tile('lemon','💰','Brokerage',cv(T,'br'))]):'')
+        +(L.length>1?`<div class="pl-bar"><span class="pl-s" style="font-weight:700">Show first by</span><select onchange="PLUS._cs(this.value)">${CC.map(c=>`<option value="${c[0]}" ${c[0]===cSort?'selected':''}>${c[1]}</option>`).join('')}</select></div>`:'')
+        +`<div class="pl-grid" style="grid-template-columns:repeat(auto-fill,minmax(min(390px,100%),1fr))">${L.map(r=>`<div class="pl-wc pl-card" style="${wc(WK[ord.indexOf(r.name)%WK.length])}"><div class="pl-ch"><div class="pl-av">${ini(r.name)}</div><div class="m"><b class="nm" style="font-size:1.05rem">${esc(r.name)}</b><div class="pl-s">${r.n==null?'No PBX call data':r.n?`${nf(r.ok)} of ${nf(r.n)} calls verified`:'No calls logged'}</div></div><div class="pl-ring" style="--p:${r.pct||0}"><i>${r.pct==null?'—':r.pct+'%'}</i></div></div>
+          <div class="pl-sec">📞 Calls</div><div class="pl-ms k3">${['n','ok','bad','con','talk'].map(k=>M(r,k)).join('')}</div><div class="pl-sec">💼 Business</div><div class="pl-ms k3">${['sipN','sipA','mfA','dm','br'].map(k=>M(r,k)).join('')}</div><div class="pl-sec">🗓️ Attendance</div><div class="pl-ms k3">${['pr','lt','ab'].map(k=>M(r,k)).join('')}</div></div>`).join('')}</div>
+        <p class="pl-s">${L.length>1?'Green box = best in the team. ':''}“—” means the data is not available: no PBX file, calls made from a mobile that is not in the PBX, or brokerage not applied yet.</p>`; return; }
     $('pl-cb').innerHTML=`<div class="pl-wrap"><table class="pl-t"><thead><tr><th>RM</th>${CC.map(([k,t,h])=>`<th class="n" style="cursor:pointer" title="${esc(h||'Click to sort')}" onclick="PLUS._cs('${k}')">${t}${cSort===k?' ▼':''}</th>`).join('')}</tr></thead><tbody>${L.map(r=>`<tr><td><b>${esc(r.name)}</b></td>${CC.map(([k])=>`<td class="n" style="${best[k]&&r[k]===best[k]?'background:#dcfce7;color:#166534;font-weight:800':low.includes(k)&&r[k]?'color:#b91c1c':''}">${cv(r,k)}</td>`).join('')}</tr>`).join('')}</tbody>${L.length>1?`<tfoot><tr><td>TOTAL</td>${CC.map(([k])=>`<td class="n">${cv(T,k)}</td>`).join('')}</tr></tfoot>`:''}</table></div>
       <p class="pl-s">${L.length>1?'Green = best in that column. ':''}“—” means the data is not available: no PBX file, calls made from a mobile that is not in the PBX, or brokerage not applied yet. Click a heading to sort.</p>`;
   }
@@ -668,7 +728,7 @@ window.PLUS=(function(){
   if(typeof window.closeModal==='function'){ const cm=window.closeModal; window.closeModal=function(id){ const r=cm.apply(this,arguments); if(['clientModal','leadModal','callModal'].includes(id)) setTimeout(rerender,400); return r; }; }
 
   const deb=(f,t)=>{ let h; return v=>{ clearTimeout(h); h=setTimeout(()=>f(v),t); }; };
-  return {readDocs,sipClosed,_mark:mark,_all:id=>{ lim[id]=1; rerender(); },
+  return {readDocs,sipClosed,_vw:setVw,_mark:mark,_all:id=>{ lim[id]=1; rerender(); },
     _fq:deb(v=>{ fq=v; renderFam(); },250),_frm:v=>{ fRm=v; renderFam(); },_fo:(id,o)=>{ if(o===fOpen.has(id)) return; o?fOpen.add(id):fOpen.delete(id); if(o) renderFam(); },_famAdd:famAdd,_aq:deb(aq,200),_famDo:famDo,_famCut:famCut,_famName:famName,_famX:famX,
     _xt:t=>{ xTab=t; lim['cross-sell']=0; renderX(); },_xrm:v=>{ xRm=v; renderX(); },_xm:v=>{ xMin=+v; renderX(); },_xq:deb(v=>{ xq=v; renderX(); },250),_xx:xx,
     _st:t=>{ sTab=t; renderSip(); },_sd:v=>{ sDays=+v; renderSip(); },_srm:v=>{ sRm=v; renderSip(); },_sh:v=>{ sHid=v; renderSip(); },_sx:sx,
