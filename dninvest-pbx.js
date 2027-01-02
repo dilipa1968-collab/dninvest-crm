@@ -192,7 +192,7 @@ window.PBX = (function(){
       return n; }
     return src.some(t=>/s2kid/i.test(t)) ? 'Click-to-call' : (src[0]||'');
   };
-  const lineTx = e => { const n=offNo(e); return n ? ' ☎ '+n : ''; };
+  const lineTx = e => { const n=offNo(e); return (n ? ' ☎ '+n : '')+fzTx(e); };
   // SMS (OTP waghera) call nahi hai — pehle save ho chuke bhi mat gino
   const isSms = e => !!e && !e.mobile && !String(e.number||'').trim() && !(+e.dur_sec) && /^unknown$/i.test(e.status||'');
   const isSys = e => !!(e && (e.system || /post_trade/i.test(e.trunk||'') || /post_trade/i.test(e.agent||'')));
@@ -1087,7 +1087,7 @@ window.PBX = (function(){
   const loading = {};
 
   function buildIdx(entries){
-    const byKey={}, byMob={}, byCode={}, cov={}, byCall={}, since={}, shared=[], byTail={};
+    const byKey={}, byMob={}, byCode={}, cov={}, byCall={}, since={}, shared=[], byTail={}, byDay={};
     const push=(map,k,e)=>{ (map[k]=map[k]||[]).push(e); };
     (entries||[]).forEach(e=>{
       if(!e || !e.date || isSms(e)) return;
@@ -1096,6 +1096,7 @@ window.PBX = (function(){
       Object.keys(LATE_LINE).forEach(N=>{ const L=LATE_LINE[N];
         if(e.date>=L.from && (!since[N]||e.date<since[N]) && (lineNum7(e.trunk)===L.num || lineNum7(e.agent)===L.num || lineNum7(e.line)===L.num || String(rmMap[e.agent]||e.agent||'').trim().toUpperCase()===N)) since[N]=e.date; });
       if(isShared(e)) shared.push(e);
+      push(byDay,e.date,e);
       if(isSys(e)) return;            // post-trade auto call — RM call nahi, match me mat gino
       (e.client_keys||[]).forEach(k=>push(byKey,k+'|'+e.date,e));
       if(e.mobile) push(byMob,e.mobile+'|'+e.date,e);
@@ -1103,7 +1104,7 @@ window.PBX = (function(){
       if(e.pbx_code) push(byCode,normCode(e.pbx_code)+'|'+e.date,e);
       if(e.call_id) byCall[String(e.call_id)]=e;
     });
-    return {byKey,byMob,byTail,byCode,cov,byCall,since,shared,entries:(entries||[]).filter(e=>!isSms(e))};
+    return {byKey,byMob,byTail,byDay,byCode,cov,byCall,since,shared,entries:(entries||[]).filter(e=>!isSms(e))};
   }
   // Is number ki calls — poora number + adhoora (aakhri ank) wali
   function callsOfMob(idx, m, date){
@@ -1236,12 +1237,76 @@ window.PBX = (function(){
     const u=us.find(x=>String(x.name||'').trim().toUpperCase()===R) || (myRm() && has(cur()) ? cur() : null) || us.find(has);
     return u ? String(u.name).trim() : (typeof normRm==='function' ? normRm(r) : r);
   }
+  /* ── ≈ Andaaze wala match (2-Jan-2027, Dilip) ─────────────────────────────
+     Number ke sirf aakhri 4-9 ank aaye aur akele number se pakka na ho, to teen
+     baatein saath dekho: (1) call usi RM ki line se  (2) us din RM ne us client ko
+     CRM me update kiya  (3) update call ke BAAD hua.
+       6+ ank → usi din kabhi bhi update · 4-5 ank → call ke 60 min ke andar update.
+     Do alag number wale client fit hon → jiska update call ke 10 min me hai aur doosre
+     ka 30+ min door, wahi; warna kisi ko nahi. Screen par "≈ last N digits" likha aata hai.
+     Jo call kisi client se pakki judi hai use yahan nahi chhoote. */
+  let _dyAt=0, _dyL={}, _dyC={};
+  function dayIdx(){
+    if(Date.now()-_dyAt<8000) return; _dyAt=Date.now(); _dyL={}; _dyC={};
+    const seen={}, add=l=>{ if(!l||!l.client_id||!l.date||l.seg==='lead'||seen[l.id]) return; seen[l.id]=1; (_dyL[l.date]=_dyL[l.date]||[]).push(l); };
+    (DB.get('call_logs')||[]).forEach(add);
+    Object.keys(archMem).forEach(k=>{ if(k.startsWith('call_logs|')) (archMem[k].data||[]).forEach(add); });
+    [['equity','eq_clients'],['mf','mf_clients']].forEach(([seg,key])=>(DB.get(key)||[]).forEach(c=>{ const d=String(c.last_call_date||'').slice(0,10); if(d) (_dyC[d]=_dyC[d]||[]).push([seg,c]); }));
+  }
+  const _fz={};
+  function fuzzyFor(idx, date){
+    const h=_fz[date]; if(h && h.idx===idx && Date.now()-h.at<8000) return h.m;
+    const m={}; _fz[date]={idx, at:Date.now(), m};
+    const calls=(idx.byDay[date]||[]).filter(e=>{
+      if(e.mobile || isSys(e) || !isConS(e.status)) return false;
+      const d=String(e.number||'').replace(/\D/g,''); if(d.length<4 || d.length>9) return false;
+      if(Object.keys(DEFAULT_LINES).concat(SHARED_NUM).some(n=>n.endsWith(d.slice(-7)))) return false;      // office ka apna number
+      if(e.pbx_code && eqCode()[normCode(e.pbx_code)]) return false;                                        // code se pakka
+      return !(d.length>=7 && tailFull(d));                                                                 // number se pakka
+    });
+    if(!calls.length) return m;
+    dayIdx();
+    const P={}, get=(seg,c)=>P[seg+'|'+c.id]=P[seg+'|'+c.id]||{key:seg+'|'+c.id, seg, c, logs:[]};
+    (_dyL[date]||[]).forEach(l=>{ const seg=l.seg==='mf'?'mf':'equity', c=(seg==='mf'?mfById():eqById())[l.client_id]; if(c) get(seg,c).logs.push(l); });
+    (_dyC[date]||[]).forEach(([seg,c])=>get(seg,c));
+    const items=[];
+    Object.values(P).forEach(p=>{
+      const rm=p.seg==='mf'?mfRm(p.c.rm):p.c.rm, who=[rm].concat(p.logs.map(l=>l.by)).filter(Boolean), ts=p.logs.map(l=>l.ts).filter(t=>t && istDate(t)===date).map(t=>toSec(istTime(t)));
+      const nums=[p.c.mobile,p.c.alt_mobile].map(mob10).filter(Boolean);
+      if(nums.length && !lookupDirect(idx,p.seg,p.c,date).some(e=>isConS(e.status))) nums.forEach(n=>items.push({key:p.key,n,who,ts}));   // jiski call mil chuki, use chhodo
+      famFromLogs(p.logs).forEach(f=>{ const fc=f.id&&eqById()[f.id]; [f.mobile, fc&&fc.mobile, fc&&fc.alt_mobile].map(mob10).filter(Boolean).forEach(n=>items.push({key:'fm|'+n,n,who,ts})); });
+    });
+    calls.forEach(e=>{
+      const d=String(e.number).replace(/\D/g,''), a=knownAgent(e), t0=toSec(e.time);
+      const fit=items.filter(x=>x.n.endsWith(d)).map(x=>{
+        if(a ? !x.who.some(w=>sameRm(w,a)) : d.length<6) return null;
+        const g=x.ts.map(t=>t-t0).filter(z=>z>=-120);
+        const gap=g.length?Math.max(0,Math.min(...g)):null;
+        if(d.length>=6 ? (x.ts.length && gap==null) : (gap==null || gap>3600)) return null;
+        return {...x,gap:gap==null?1e9:gap};
+      }).filter(Boolean).sort((p,q)=>p.gap-q.gap);
+      if(!fit.length) return;
+      const n=fit[0].n, oth=fit.find(x=>x.n!==n);
+      if(oth && !(fit[0].gap<=600 && oth.gap>=1800)) return;
+      const c={...e,_fz:d.length}; fit.filter(x=>x.n===n).forEach(x=>{ const L=m[x.key]=m[x.key]||[]; if(!L.some(y=>y.id===c.id)) L.push(c); });
+    });
+    return m;
+  }
+  let _ecAt=0,_ec={};
+  const eqCode = () => { if(Date.now()-_ecAt>8000){ _ecAt=Date.now(); _ec={}; (DB.get('eq_clients')||[]).forEach(c=>{ if(c.code) _ec[normCode(c.code)]=1; }); } return _ec; };
+  const fzTx = e => e._fz ? ` ≈ last ${e._fz} digits` : '';
   function lookupCalls(idx, seg, c, date){
+    const out={}; lookupDirect(idx,seg,c,date).forEach(e=>{ out[e.id]=e; });
+    const F=fuzzyFor(idx,date), ks=[seg+'|'+c.id]; if(seg==='mf') eqTwins(c).forEach(t=>ks.push('equity|'+t.id));
+    ks.forEach(k=>(F[k]||[]).forEach(e=>{ if(!out[e.id]) out[e.id]=e; }));
+    return Object.values(out).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
+  }
+  function lookupDirect(idx, seg, c, date){
     const out={}; const add=a=>(a||[]).forEach(e=>{ out[e.id]=e; });
     add(idx.byKey[seg+'|'+c.id+'|'+date]);
     [c.mobile,c.alt_mobile].forEach(m=>{ const k=mob10(m); if(k) add(callsOfMob(idx,k,date)); });
     if(seg==='equity' && c.code) add(idx.byCode[normCode(c.code)+'|'+date]);
-    if(seg==='mf') eqTwins(c).forEach(t=>add(lookupCalls(idx,'equity',t,date)));
+    if(seg==='mf') eqTwins(c).forEach(t=>add(lookupDirect(idx,'equity',t,date)));
     return Object.values(out).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   }
   // PBX call kis RM ki — abhi ki mapping se (purani upload me 'by' agent naam hi ho sakta hai)
@@ -1306,6 +1371,7 @@ window.PBX = (function(){
       const add=e=>{ if(isSys(e) || !isConS(e.status)) return; if(!out[e.id]) out[e.id]={...e, _via:via}; };
       if(m) lookupCalls(idx,'equity',m,date).forEach(add);
       if(f.mobile) callsOfMob(idx,f.mobile,date).forEach(add);
+      const F=fuzzyFor(idx,date); [f.mobile, m&&m.mobile, m&&m.alt_mobile].map(mob10).filter(Boolean).forEach(n=>(F['fm|'+n]||[]).forEach(add));
     });
     return Object.values(out).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   }
@@ -1742,7 +1808,7 @@ window.PBX = (function(){
       : '<tr><td colspan="8" class="pbx-empty">No records</td></tr>')+`</tbody></table></div>`;
     body.innerHTML=h;
   }
-  function callLine(e,extra,ln){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))}${ln&&offNo(e)?` <b style="color:#0e7490;white-space:nowrap" title="Office number / line used for this call">☎ ${esc(offNo(e))}</b>`:''} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span>${(!isConS(e.status)&&e.ring_sec!=null)?` <small style="color:#b91c1c" title="Call start to call end — how long the system tried. Not talk time.">(attempt ${e.ring_sec}s${isC2C(e)?', click-to-call':''})</small>`:''}${e._via?` · <b style="color:#6d28d9">👪 ${esc(e._via)}</b>`:''}</span>`; }
+  function callLine(e,extra,ln){ return `<span style="${extra||''}">${esc((e.time||'').slice(0,5))} ${e.dir==='Incoming'?'⬇️':'⬆️'} ${esc(agentName(e))}${ln&&offNo(e)?` <b style="color:#0e7490;white-space:nowrap" title="Office number / line used for this call">☎ ${esc(offNo(e))}</b>`:''}${e._fz?` <span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:0 5px;font-size:.66rem;font-weight:700;white-space:nowrap" title="The voice logger saved only ${esc(String(e.number))}. Matched by: last ${e._fz} digits + this RM’s line + CRM update after the call.">≈ last ${e._fz} digits</span>`:''} · ${esc(e.dur||'')} · <span style="color:${isConS(e.status)?'#0f7a45':'#b91c1c'}">${esc(e.status)}</span>${(!isConS(e.status)&&e.ring_sec!=null)?` <small style="color:#b91c1c" title="Call start to call end — how long the system tried. Not talk time.">(attempt ${e.ring_sec}s${isC2C(e)?', click-to-call':''})</small>`:''}${e._via?` · <b style="color:#6d28d9">👪 ${esc(e._via)}</b>`:''}</span>`; }
   function callList(calls,max){
     max=max||4; if(!calls||!calls.length) return '—';
     const shown=calls.slice(0,max), more=calls.length-shown.length;
